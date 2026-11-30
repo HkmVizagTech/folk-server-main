@@ -12,6 +12,8 @@ module.exports = {
     t.text('photo'), t.text('photoURL'), t.text('profileImage'),
     t.text('role', { enum: ['admin', 'folks_head', 'devotee', 'volunteer'] }),
     t.text('qrToken'), t.text('username'),
+    // App sections an admin switched on for this member (null = the role's defaults).
+    t.textArray('modules'),
     t.ts('createdAt'), t.ts('updatedAt'),
     t.text('gender'), t.date('dob'),
     t.text('occupation'), t.text('qualification'), t.text('city'), t.text('state'),

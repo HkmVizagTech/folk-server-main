@@ -21,7 +21,10 @@ const { stageOf } = require('../utils/stages');
 
 // Profile fields only the team sets (guide, stage, follow-up bookkeeping).
 const STAFF_MANAGED_FIELDS = ['stage', 'level', 'guideId', 'guideName', 'guidePhone',
-  'nextFollowUpDate', 'lastFollowUpAt', 'lastFollowUpNote'];
+  'nextFollowUpDate', 'lastFollowUpAt', 'lastFollowUpNote', 'modules'];
+
+// `modules` = the app sections an admin has switched on for a member. Only admins may write it
+// (it is also in STAFF_MANAGED_FIELDS so a member cannot touch it on their own profile).
 
 const TRIP_STAFF_FIELDS = ['status', 'staffNotes', 'updatedAt',
   'cashCollected', 'cashAmount', 'cashCollectedAt', 'cashCollectedBy'];
@@ -169,6 +172,8 @@ const READ = {
   // Rows are filtered one by one by canSeeEvent, so a guide's private event
   // never reaches the public site or another guide's members.
   events: { list: () => true, doc: (ctx, id, data) => canSeeEvent(ctx, data) },
+  // The standing weekly timetable (Sunday feast, Gita class...). Public: it is shown on the site.
+  weekly_programs: { list: () => true, doc: () => true },
   hostel_listings: { list: () => true, doc: () => true },
   trips: { list: () => true, doc: () => true },
   notifications: { list: signedIn, doc: signedIn },
@@ -197,7 +202,21 @@ const canRead = (ctx, col, id, data) => !!READ[col] && READ[col].doc(ctx, id, da
 // ------------------------------------------------------------------ writes
 // Each returns true/false; `env.getBefore(path)` / `env.getAfter(path)` read
 // other documents before / after the whole commit (like get / getAfter).
+/** A weekly programme row: a day, a start time and a title, nothing the public page could not safely show. */
+const WEEKLY_TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
+const validWeeklyProgram = (d) => {
+  if (!d || typeof d !== 'object') return false;
+  const text = (v, max, required) => (v === undefined || v === null || v === '' ? !required : typeof v === 'string' && v.length <= max);
+  if (!text(d.title, 80, true) || !text(d.description, 400) || !text(d.location, 120) || !text(d.host, 80)) return false;
+  if (!Number.isInteger(d.day) || d.day < 0 || d.day > 6) return false;
+  if (typeof d.time !== 'string' || !WEEKLY_TIME.test(d.time)) return false;
+  if (d.endTime !== undefined && d.endTime !== null && d.endTime !== '' && !(typeof d.endTime === 'string' && WEEKLY_TIME.test(d.endTime))) return false;
+  return d.active === undefined || typeof d.active === 'boolean';
+};
+
 const WRITE = {
+  weekly_programs: async (ctx, { type, after }) => isSuperAdmin(ctx) && (type === 'delete' || validWeeklyProgram(after)),
+
   events: async (ctx, { type, before, after }) => {
     if (type === 'create') {
       if (!isStaff(ctx)) return false;
@@ -251,13 +270,13 @@ const WRITE = {
     if (type === 'create') {
       if (ctx.uid === id && !hasAny(keysOf(after), STAFF_MANAGED_FIELDS) && freshSadhanaSummary(after)
           && ((isRoot && after.role === 'admin') || (!isRoot && after.role === 'devotee'))) return true;
-      if (isStaff(ctx) && after.role === 'devotee') return true;
+      if (isStaff(ctx) && after.role === 'devotee') return !keysOf(after).includes('modules');
       return isSuperAdmin(ctx);
     }
     if (isSuperAdmin(ctx)) return true;
     if (ctx.uid === id && isRoot) return true;
     const changed = affectedKeys(before, after);
-    if (changed.includes('role')) return false;
+    if (changed.includes('role') || changed.includes('modules')) return false;
     if (ctx.uid === id && !hasAny(changed, STAFF_MANAGED_FIELDS)) {
       return !hasAny(changed, SADHANA_USER_FIELDS) || validSadhanaProfile(ctx, id, before, after, env);
     }
