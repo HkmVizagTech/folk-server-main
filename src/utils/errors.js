@@ -23,8 +23,9 @@ class HttpsError extends Error {
   }
 }
 
-// Error codes mapped to HTTP statuses. 'not-found' deliberately stays 500: the
-// client reads a 404 as "backend is an outdated build without this route".
+// Error codes mapped to HTTP statuses. 'not-found' is deliberately NOT 404: the client reads a 404 as "backend is an
+// outdated build without this route". It is 422 (the request was understood, the thing it names does not exist), so
+// an ordinary "no such residency / class" is a client error, not a server fault, and does not look like an outage.
 const HTTP_STATUS_BY_CODE = {
   'invalid-argument': 400,
   'failed-precondition': 400,
@@ -33,6 +34,7 @@ const HTTP_STATUS_BY_CODE = {
   'already-exists': 409,
   'resource-exhausted': 429,
   'aborted': 409,
+  'not-found': 422,
 };
 
 /** Build the {error:{message,status,code?}} body the client expects. */

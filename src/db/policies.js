@@ -21,7 +21,11 @@ const { stageOf } = require('../utils/stages');
 
 // Profile fields only the team sets (guide, stage, follow-up bookkeeping).
 const STAFF_MANAGED_FIELDS = ['stage', 'level', 'guideId', 'guideName', 'guidePhone',
-  'nextFollowUpDate', 'lastFollowUpAt', 'lastFollowUpNote', 'modules'];
+  'nextFollowUpDate', 'lastFollowUpAt', 'lastFollowUpNote', 'modules', 'residencyId', 'residencyManage'];
+
+// Fields only an admin may write, for anyone (a FOLK guide cannot move a member to another residency, nor
+// grant schedule rights): the member's home residency, the right to manage its schedule, and `modules`.
+const ADMIN_ONLY_USER_FIELDS = ['modules', 'residencyId', 'residencyManage'];
 
 // `modules` = the app sections an admin has switched on for a member. Only admins may write it
 // (it is also in STAFF_MANAGED_FIELDS so a member cannot touch it on their own profile).
@@ -168,6 +172,10 @@ const canSeeEvent = (ctx, data) => {
   return false;
 };
 
+// A row that belongs to the reader's home residency (admin: any). A missing document leaks nothing.
+const ofMyResidency = (ctx, data) => signedIn(ctx)
+  && (isSuperAdmin(ctx) || !data || (!!ctx.residencyId && data.residencyId === ctx.residencyId));
+
 const READ = {
   // Rows are filtered one by one by canSeeEvent, so a guide's private event
   // never reaches the public site or another guide's members.
@@ -175,6 +183,11 @@ const READ = {
   // The standing weekly timetable (Sunday feast, Gita class...). Public: it is shown on the site.
   weekly_programs: { list: () => true, doc: () => true },
   hostel_listings: { list: () => true, doc: () => true },
+  // A residency's own people see their residency's centre, classes and attendance; an admin sees all of them.
+  // Other residencies stay invisible (rows are filtered one by one).
+  residencies: { list: signedIn, doc: (ctx, id) => signedIn(ctx) && (isSuperAdmin(ctx) || (!!ctx.residencyId && ctx.residencyId === id)) },
+  class_sessions: { list: signedIn, doc: (ctx, id, data) => ofMyResidency(ctx, data) },
+  class_attendance: { list: signedIn, doc: (ctx, id, data) => ofMyResidency(ctx, data) },
   trips: { list: () => true, doc: () => true },
   notifications: { list: signedIn, doc: signedIn },
   sevas: { list: signedIn, doc: signedIn },
@@ -270,13 +283,13 @@ const WRITE = {
     if (type === 'create') {
       if (ctx.uid === id && !hasAny(keysOf(after), STAFF_MANAGED_FIELDS) && freshSadhanaSummary(after)
           && ((isRoot && after.role === 'admin') || (!isRoot && after.role === 'devotee'))) return true;
-      if (isStaff(ctx) && after.role === 'devotee') return !keysOf(after).includes('modules');
+      if (isStaff(ctx) && !isSuperAdmin(ctx) && after.role === 'devotee') return !hasAny(keysOf(after), ADMIN_ONLY_USER_FIELDS);
       return isSuperAdmin(ctx);
     }
     if (isSuperAdmin(ctx)) return true;
     if (ctx.uid === id && isRoot) return true;
     const changed = affectedKeys(before, after);
-    if (changed.includes('role') || changed.includes('modules')) return false;
+    if (changed.includes('role') || hasAny(changed, ADMIN_ONLY_USER_FIELDS)) return false;
     if (ctx.uid === id && !hasAny(changed, STAFF_MANAGED_FIELDS)) {
       return !hasAny(changed, SADHANA_USER_FIELDS) || validSadhanaProfile(ctx, id, before, after, env);
     }
@@ -424,7 +437,7 @@ const WRITE = {
     }
     return before.status === 'pending' && after.status === 'cancelled' && hasOnly(changed, ['status', 'updatedAt']);
   },
-  // payments, broadcasts, otp_codes, event_secrets, system: server only.
+  // payments, broadcasts, otp_codes, event_secrets, system, residencies, class_sessions, class_attendance: server only.
 };
 
 const canWrite = async (ctx, change, env) => {
@@ -433,4 +446,11 @@ const canWrite = async (ctx, change, env) => {
   return !!(await rule(ctx, change, env));
 };
 
-module.exports = { SADHANA_MAX_LOG_SCORE, canList, canRead, canWrite, affectedKeys, stageOf, canSeeEvent, validTraveller, ROOT_ADMIN_UID, EVENT_AUDIENCES, ID_TYPES, TRIP_OWNER_DETAIL_FIELDS, READ, WRITE };
+/** May this person (a /db ctx or a users document) see the data of that residency? */
+const canViewResidency = (who, residencyId) => !!who && !!residencyId
+  && (who.role === 'admin' || (!!who.residencyId && who.residencyId === residencyId));
+/** May they change that residency's class schedule? An admin always; a member only for their own residency and only if an admin switched it on. */
+const canManageResidency = (who, residencyId) => !!who && !!residencyId
+  && (who.role === 'admin' || (who.residencyManage === true && !!who.residencyId && who.residencyId === residencyId));
+
+module.exports = { canViewResidency, canManageResidency, ADMIN_ONLY_USER_FIELDS, SADHANA_MAX_LOG_SCORE, canList, canRead, canWrite, affectedKeys, stageOf, canSeeEvent, validTraveller, ROOT_ADMIN_UID, EVENT_AUDIENCES, ID_TYPES, TRIP_OWNER_DETAIL_FIELDS, READ, WRITE };

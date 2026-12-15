@@ -77,6 +77,7 @@ All are read in `src/config/env.js`. See `.env.example` for comments.
 | `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET` | Payments |
 | `WAPI_TOKEN` (or `FLAXXA_API_KEY`), `WAPI_OTP_TEMPLATE_NAME`, `WAPI_TEMPLATE_LANG`, `WAPI_BASE` | WhatsApp OTP login |
 | `GUPSHUP_API_KEY`, `GUPSHUP_SOURCE`, `GUPSHUP_APP_NAME`, `GUPSHUP_TEMPLATE_ACCOMMODATION_ID` | WhatsApp template messages |
+| `ATTENDANCE_TOKEN_SECRET` | Signs the class check-in "remember this phone" token (unset = random per process, so tokens die on restart) |
 | `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`, `R2_PUBLIC_BASE_URL` | Image uploads |
 
 ## Endpoints
@@ -96,6 +97,15 @@ Rate limits are per IP (in-memory sliding window).
 | POST | `/createEvent` | staff | |
 | POST | `/getEvents` | public | |
 | POST | `/verifyAttendance` | user | |
+| POST | `/getCheckinContext` | public | class QR: what this scan means now (300-600 / 15 min per IP) |
+| POST | `/lookupAttendee` | public | class QR: known phone? masked name only; 8 different numbers / device / hour |
+| POST | `/saveResidency`, `/assignResidency`, `/listResidencies` | admin | residencies and who belongs to which |
+| POST | `/getResidencyOverview`, `/getResidencyMembers`, `/getClassAttendance` | user | only for a member of that residency (admin: any) |
+| POST | `/saveClassRule`, `/deleteClassRule`, `/cancelClass`, `/restoreClass`, `/moveClass`, `/addExtraClass`, `/ensureClassSession`, `/markClassAttendanceManual`, `/removeClassAttendance` | user | admin, or a member of that residency with the admin-granted schedule right |
+| POST | `/sendCheckinOtp`, `/verifyCheckinOtp` | public | class QR with the WhatsApp code check on (same limits as login OTP) |
+| POST | `/rotateResidencySlug` | admin | replace a residency's QR address (old one answers "replaced") |
+| POST | `/exportClassAttendance` | user | CSV of attendance, residency managers only |
+| POST | `/submitCheckin` | public | class QR: mark present, registering a first-time member from the form |
 | POST | `/updateAccommodationStatus` | staff | |
 | POST | `/submitSadhana`, `/getSadhanaMe` | user | |
 | POST | `/getSadhanaAdmin` | staff | |

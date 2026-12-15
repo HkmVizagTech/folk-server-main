@@ -13,10 +13,33 @@
  *     with the original JSON (counted in `rejected`).
  * `client` must be inside a transaction (savepoints are used).
  */
-const { getAdapter } = require('./codec');
+const { getAdapter, typedAdapter } = require('./codec');
+const { getSchema, compile } = require('../schema');
 const { buildInsert } = require('./writes');
 
 const CHUNK = 200;
+
+/**
+ * The adapter for the table AS IT IS NOW. The schema registry always describes the newest tables, but the legacy
+ * import (migration 002) runs before later migrations add columns (users.modules, residency_id ...); inserting
+ * those columns would fail every row of that table. Keys that have no column yet land in `extra`, which is where
+ * they were anyway. Returns undefined (use the normal adapter) when every column exists, or for generic collections.
+ */
+const adapterForExistingColumns = async (client, collection) => {
+  const schema = getSchema(collection);
+  if (!schema) return undefined;
+  const { rows } = await client.query(
+    'SELECT column_name FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = $1', [schema.table]);
+  const have = new Set(rows.map((r) => r.column_name));
+  if (schema.columns.every((c) => have.has(c.name))) return undefined;
+  const ok = (cols) => cols.every((c) => have.has(c.replace(/\s+(ASC|DESC)$/i, '')));
+  return typedAdapter(compile({
+    ...schema,
+    columns: schema.columns.filter((c) => have.has(c.name)),
+    unique: schema.unique.filter((u) => ok(u.columns)),
+    indexes: schema.indexes.filter((i) => ok(i.columns)),
+  }));
+};
 
 const newReport = () => ({ read: 0, inserted: 0, skipped: 0, demoted: {}, rejected: 0, diverted: {} });
 
@@ -75,7 +98,7 @@ const reject = async (client, report, migration, collection, doc, error) => {
  * Mutates and returns `report`.
  */
 const importDocs = async (client, collection, docs, { mode = 'skip', report = newReport(), migration } = {}) => {
-  const adapter = getAdapter(collection);
+  const adapter = (await adapterForExistingColumns(client, collection)) || getAdapter(collection);
   for (let i = 0; i < docs.length; i += CHUNK) {
     const slice = docs.slice(i, i + CHUNK);
     const prepared = [];
