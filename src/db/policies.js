@@ -183,6 +183,8 @@ const READ = {
   // The standing weekly timetable (Sunday feast, Gita class...). Public: it is shown on the site.
   weekly_programs: { list: () => true, doc: () => true },
   hostel_listings: { list: () => true, doc: () => true },
+  // Website content the super admin edits (programs, gallery, residency page). Public: it is shown on the site.
+  site_content: { list: () => true, doc: () => true },
   // A residency's own people see their residency's centre, classes and attendance; an admin sees all of them.
   // Other residencies stay invisible (rows are filtered one by one).
   residencies: { list: signedIn, doc: (ctx, id) => signedIn(ctx) && (isSuperAdmin(ctx) || (!!ctx.residencyId && ctx.residencyId === id)) },
@@ -227,7 +229,30 @@ const validWeeklyProgram = (d) => {
   return d.active === undefined || typeof d.active === 'boolean';
 };
 
+/**
+ * Public-website content: one document per section, edited only by the super admin.
+ * `programs` and `gallery` hold a list of cards; `residency` holds the page's wording and photo.
+ * Every string is length-capped and every picture must be an http(s) URL or a site path.
+ */
+const SITE_SECTIONS = ['programs', 'gallery', 'residency'];
+const validSiteContent = (id, d) => {
+  if (!SITE_SECTIONS.includes(id) || !d || typeof d !== 'object') return false;
+  const text = (v, max) => v === undefined || v === null || v === '' || (typeof v === 'string' && v.length <= max);
+  const image = (v) => v === undefined || v === null || v === '' || (typeof v === 'string' && v.length <= 600 && /^(https?:\/\/|\/)[^\s"'<>]+$/.test(v));
+  const card = (c) => !!c && typeof c === 'object' && typeof c.title === 'string' && c.title.length > 0 && c.title.length <= 80
+    && text(c.meta, 30) && text(c.description, 400) && text(c.caption, 140) && text(c.icon, 30) && image(c.image)
+    && (c.active === undefined || typeof c.active === 'boolean');
+  const list = (v, max) => Array.isArray(v) && v.length <= max && v.every(card);
+  if (id === 'residency') {
+    return text(d.eyebrow, 40) && text(d.headline, 100) && text(d.accent, 100) && text(d.body, 400)
+      && text(d.cardTitle, 120) && text(d.cardBody, 400) && text(d.ctaLabel, 40) && image(d.photo)
+      && (d.cards === undefined || list(d.cards, 8));
+  }
+  return list(d.items, 30) && text(d.headline, 100) && text(d.accent, 100) && text(d.body, 400);
+};
+
 const WRITE = {
+  site_content: async (ctx, { type, id, after }) => isSuperAdmin(ctx) && (type === 'delete' || validSiteContent(id, after)),
   weekly_programs: async (ctx, { type, after }) => isSuperAdmin(ctx) && (type === 'delete' || validWeeklyProgram(after)),
 
   events: async (ctx, { type, before, after }) => {

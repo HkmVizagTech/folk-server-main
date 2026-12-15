@@ -53,6 +53,7 @@ const limits = {
   verifyOtp: rateLimit({ name: 'verifyOtp', windowMs: WINDOW_15M, max: 100 }),
   // Class check-in QR (public). A whole class shares the venue's Wi-Fi address, so the per-IP caps are generous;
   // the per-device phone-probe limit in classAttendance.service does the fine work against number guessing.
+  publicResidencies: rateLimit({ name: 'publicResidencies', windowMs: WINDOW_15M, max: 300 }),
   checkinContext: rateLimit({ name: 'checkinContext', windowMs: WINDOW_15M, max: 600 }),
   checkinLookup: rateLimit({ name: 'checkinLookup', windowMs: WINDOW_15M, max: 300 }),
   checkinSubmit: rateLimit({ name: 'checkinSubmit', windowMs: WINDOW_15M, max: 300 }),

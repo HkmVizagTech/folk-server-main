@@ -66,10 +66,22 @@ const saveResidency = async (uid, d) => {
   if (name.length < 2) throw new HttpsError('invalid-argument', 'Please enter the residency name');
   const mapUrl = text(d.mapUrl, 300);
   if (mapUrl && !/^https?:\/\//i.test(mapUrl)) throw new HttpsError('invalid-argument', 'The map link must start with http:// or https://');
+  const coverImage = text(d.coverImage, 600);
+  if (coverImage && !/^https?:\/\//i.test(coverImage)) throw new HttpsError('invalid-argument', 'The photo must be an uploaded picture');
+  const about = typeof d.about === 'string' ? d.about.trim().slice(0, 800) : '';
+  const gallery = (Array.isArray(d.gallery) ? d.gallery : []).slice(0, 8).map((u) => text(u, 600)).filter(Boolean);
+  if (gallery.some((u) => !/^https?:\/\//i.test(u))) throw new HttpsError('invalid-argument', 'Photos must be uploaded pictures');
+  const rentFrom = d.rentFrom === undefined || d.rentFrom === null || d.rentFrom === '' ? null : Number(d.rentFrom);
+  if (rentFrom !== null && (!Number.isFinite(rentFrom) || rentFrom < 0 || rentFrom > 500000)) throw new HttpsError('invalid-argument', 'Enter the monthly rent as a number');
+  const sharing = text(d.sharing, 80);
+  const forWhom = text(d.forWhom, 80);
+  const contactPhone = text(d.contactPhone, 20);
+  if (contactPhone && !/^\+?[0-9 ]{7,16}$/.test(contactPhone)) throw new HttpsError('invalid-argument', 'Enter a valid phone number');
+  const amenities = (Array.isArray(d.amenities) ? d.amenities : []).slice(0, 20).map((a) => text(a, 40)).filter(Boolean);
   const timezone = d.timezone ? text(d.timezone, 60) : 'Asia/Kolkata';
   if (safeTz(timezone) !== timezone) throw new HttpsError('invalid-argument', 'Unknown timezone');
   const fields = {
-    name, address: text(d.address, 200), mapUrl, timezone, active: d.active !== false,
+    name, address: text(d.address, 200), mapUrl, coverImage, about, gallery, rentFrom, sharing, forWhom, contactPhone, amenities, timezone, active: d.active !== false,
     ...Object.fromEntries(Object.entries({
       checkinOpensMin: optInt(d.checkinOpensMin, 0, 720, 'Check-in opens (minutes before)'),
       checkinClosesMin: optInt(d.checkinClosesMin, 0, 720, 'Check-in closes (minutes after)'),
@@ -217,6 +229,8 @@ const getResidencyOverview = async (uid, { residencyId, now = new Date() }) => {
   return {
     residency: {
       id: residency.id, name: residency.name, address: residency.address || '', mapUrl: residency.mapUrl || '', timezone: tz,
+      rentFrom: residency.rentFrom ?? null, sharing: residency.sharing || '', forWhom: residency.forWhom || '', contactPhone: residency.contactPhone || '', amenities: Array.isArray(residency.amenities) ? residency.amenities : [],
+      coverImage: residency.coverImage || '', about: residency.about || '', gallery: Array.isArray(residency.gallery) ? residency.gallery : [],
       active: residency.active !== false, checkinOpensMin: residency.checkinOpensMin ?? null, checkinClosesMin: residency.checkinClosesMin ?? null,
       headId: residency.headId || null,
       geoMode: residency.geoMode || 'off', requireOtp: residency.requireOtp === true,
@@ -260,6 +274,39 @@ const listResidencies = async (uid, { now = new Date() } = {}) => {
       id: r.id, name: r.name, address: r.address || '', slug: r.slug, active: r.active !== false, timezone: tz,
       memberCount: members.size, nextClass: next ? { date: next.date, title: next.title, startsAt: next.startsAt.toISOString() } : null,
       managers: members.docs.filter((m) => m.data().residencyManage === true).map((m) => displayName(m.data())),
+    });
+  }
+  return out.sort((a, b) => a.name.localeCompare(b.name));
+};
+
+/**
+ * The residencies the PUBLIC website lists (no sign-in). Only active ones, and only what a visitor may see: the name,
+ * address, map link and the next class. Never the QR slug, the people, the counts or the geo settings.
+ */
+const listPublicResidencies = async ({ now = new Date() } = {}) => {
+  const snap = await db.collection('residencies').get();
+  const out = [];
+  for (const d of snap.docs) {
+    const r = { id: d.id, ...d.data() };
+    if (r.active === false) continue;
+    const tz = safeTz(r.timezone);
+    const today = partsOf(now, tz).date;
+    const [programs, rows] = await Promise.all([sessions.loadPrograms(r.id), sessions.loadSessions(r.id, today)]);
+    const ctx = { rules: classRules(programs, r.id), sessions: rows, residencyId: r.id, tz };
+    let next = null;
+    for (let i = 0; i <= UPCOMING_DAYS && !next; i += 1) {
+      next = classesOn(addDays(today, i), ctx).find((c) => c.status === 'scheduled' && (i > 0 || c.startsAt > now)) || null;
+    }
+    const mapUrl = typeof r.mapUrl === 'string' && /^https?:\/\//i.test(r.mapUrl) ? r.mapUrl : '';
+    out.push({
+      name: text(r.name, 120), address: text(r.address, 300), mapUrl, timezone: tz,
+      rentFrom: Number.isFinite(r.rentFrom) ? r.rentFrom : null,
+      sharing: text(r.sharing, 80), forWhom: text(r.forWhom, 80), contactPhone: text(r.contactPhone, 20),
+      amenities: (Array.isArray(r.amenities) ? r.amenities : []).filter((a) => typeof a === 'string').map((a) => text(a, 40)).filter(Boolean).slice(0, 20),
+      about: typeof r.about === 'string' ? r.about.slice(0, 800) : '',
+      gallery: (Array.isArray(r.gallery) ? r.gallery : []).filter((u) => typeof u === 'string' && /^https?:\/\//i.test(u)).slice(0, 8),
+      coverImage: typeof r.coverImage === 'string' && /^https?:\/\//i.test(r.coverImage) ? r.coverImage.slice(0, 600) : '',
+      nextClass: next ? { title: next.title, date: next.date, startsAt: next.startsAt.toISOString() } : null,
     });
   }
   return out.sort((a, b) => a.name.localeCompare(b.name));
@@ -446,7 +493,7 @@ const getMembersClassActivity = async (uid, { guideId, now = new Date() } = {}) 
 };
 
 module.exports = {
-  getMembersClassActivity, saveResidency, assignResidency, listResidencies, getResidencyOverview, getResidencyMembers, getClassAttendance,
+  getMembersClassActivity, listPublicResidencies, saveResidency, assignResidency, listResidencies, getResidencyOverview, getResidencyMembers, getClassAttendance,
   markClassAttendanceManual, removeClassAttendance, ensureClassSession, saveClassRule, deleteClassRule,
   rotateResidencySlug, exportClassAttendance,
 };

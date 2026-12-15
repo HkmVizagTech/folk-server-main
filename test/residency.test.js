@@ -117,6 +117,21 @@ test('overview is scoped: members see their residency, managers also see the QR 
   ok(await call('getResidencyOverview', { residencyId: A }, 'm3'));
 });
 
+test('the public website lists active residencies, with safe fields only and no sign-in', async () => {
+  const pub = ok(await call('listPublicResidencies', {}));
+  assert.ok(pub.length >= 2, 'every active residency is listed');
+  for (const r of pub) {
+    assert.deepEqual(Object.keys(r).sort(), ['about', 'address', 'amenities', 'contactPhone', 'coverImage', 'forWhom', 'gallery', 'mapUrl', 'name', 'nextClass', 'rentFrom', 'sharing', 'timezone']);
+  }
+  assert.equal(JSON.stringify(pub).includes('vzg-'), false, 'the QR slug never leaves the server');
+  const mvp = pub.find((r) => r.name === 'Vizag Centre (MVP)');
+  assert.ok(mvp && mvp.nextClass && /^\d{4}-\d{2}-\d{2}$/.test(mvp.nextClass.date), 'shows the next class');
+  // A paused residency disappears from the public list.
+  await pool.query('UPDATE residencies SET active = false WHERE id = $1', [A]);
+  assert.equal(ok(await call('listPublicResidencies', {})).some((r) => r.name === 'Vizag Centre (MVP)'), false);
+  await pool.query('UPDATE residencies SET active = true WHERE id = $1', [A]);
+});
+
 test('real scans feed the overview and the attendance list; visitors are tagged with their home residency', async () => {
   const slug = (await pool.query('SELECT slug FROM residencies WHERE id = $1', [A])).rows[0].slug;
   const at = (t) => ({ now: ist(SUN, t) });

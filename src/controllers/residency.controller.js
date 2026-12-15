@@ -10,6 +10,8 @@ const sessions = require('../services/classSession.service');
 const authed = (fn) => async (data, context) => fn(await validateAuth(context), asObject(data));
 
 module.exports = {
+  // Public (no login): the residencies listed on the website. Safe fields only.
+  listPublicResidencies: () => residency.listPublicResidencies(),
   saveResidency: authed(residency.saveResidency),
   assignResidency: authed(residency.assignResidency),
   listResidencies: authed((uid) => residency.listResidencies(uid)),
