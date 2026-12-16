@@ -325,7 +325,7 @@ const getResidencyOverview = async (uid, { residencyId, now = new Date() }) => {
       id: residency.id, name: residency.name, address: residency.address || '', mapUrl: residency.mapUrl || '', timezone: tz,
       rentFrom: residency.rentFrom ?? null, sharing: residency.sharing || '', forWhom: residency.forWhom || '', contactPhone: residency.contactPhone || '', amenities: Array.isArray(residency.amenities) ? residency.amenities : [],
       coverImage: residency.coverImage || '', about: residency.about || '', gallery: Array.isArray(residency.gallery) ? residency.gallery : [],
-      active: residency.active !== false, checkinOpensMin: residency.checkinOpensMin ?? null, checkinClosesMin: residency.checkinClosesMin ?? null,
+      active: residency.active !== false, attendancePaused: residency.attendancePaused === true, paused: residency.active === false || residency.attendancePaused === true, checkinOpensMin: residency.checkinOpensMin ?? null, checkinClosesMin: residency.checkinClosesMin ?? null,
       headId: residency.headId || null,
       geoMode: residency.geoMode || 'off', requireOtp: residency.requireOtp === true,
       ...(manage && residency.geo ? { geo: residency.geo } : {}),
@@ -377,6 +377,18 @@ const listResidencies = async (uid, { now = new Date() } = {}) => {
   const out = [];
   for (const d of snap.docs) out.push(await summarize({ id: d.id, ...d.data() }, now, guides));
   return out.sort((a, b) => a.name.localeCompare(b.name));
+};
+
+/**
+ * Pause or resume class attendance (the QR) for one residency. The admin or a devotee who runs it can do this; it is
+ * separate from the residency being active on the website, which only an admin controls.
+ */
+const setAttendancePaused = async (uid, { residencyId, paused }) => {
+  const { manage } = await viewerFor(uid, residencyId);
+  if (!manage) throw new HttpsError('permission-denied', 'You cannot change attendance here');
+  await needResidency(residencyId);
+  await db.collection('residencies').doc(residencyId).update({ attendancePaused: paused === true, updatedAt: ts() });
+  return { success: true, paused: paused === true };
 };
 
 /** Every residency by name, so a guide can hand a member over to one they do not run. Names only. */
@@ -702,7 +714,7 @@ const getMembersClassActivity = async (uid, { guideId, now = new Date() } = {}) 
 };
 
 module.exports = {
-  getMembersClassActivity, getMemberProfile, getEventAttendance, listPublicResidencies, saveResidency, assignResidency, setResidencyGuides, setGuideResidencies, listGuides, listMyResidencies, listResidencyOptions, listResidencies, getResidencyOverview, getResidencyMembers, getClassAttendance,
+  getMembersClassActivity, getMemberProfile, getEventAttendance, listPublicResidencies, saveResidency, assignResidency, setResidencyGuides, setGuideResidencies, listGuides, listMyResidencies, listResidencyOptions, setAttendancePaused, listResidencies, getResidencyOverview, getResidencyMembers, getClassAttendance,
   markClassAttendanceManual, removeClassAttendance, ensureClassSession, saveClassRule, deleteClassRule,
   rotateResidencySlug, exportClassAttendance,
 };

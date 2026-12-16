@@ -224,7 +224,9 @@ const READ = {
   accommodation_requests: { list: signedIn, doc: ownerOrStaff },
   seva_registrations: { list: signedIn, doc: ownerOrStaff },
   // A stay request belongs to one residency: its owner, an admin and the devotees who run that residency can read it.
-  hostel_bookings: { list: signedIn, doc: (ctx, id, data) => signedIn(ctx) && (!data || data.userId === ctx.uid || isSuperAdmin(ctx) || (isStaff(ctx) && !!data.residencyId && residencyIdsOf(ctx).includes(data.residencyId))) },
+  // A stay request is read by its owner, an admin, the devotee (guide) of the member who asked, and the devotees who run the
+  // residency being asked for.
+  hostel_bookings: { list: signedIn, doc: (ctx, id, data) => signedIn(ctx) && (!data || data.userId === ctx.uid || isSuperAdmin(ctx) || (isStaff(ctx) && ((!!data.guideId && data.guideId === ctx.uid) || (!!data.residencyId && residencyIdsOf(ctx).includes(data.residencyId))))) },
   enrollments: { list: signedIn, doc: ownerOrStaff },
   // An admin sees every registration; a devotee only their own and those of the members they guide (stamped guideId).
   trip_registrations: { list: signedIn, doc: (ctx, id, data) => signedIn(ctx) && (!data || data.userId === ctx.uid || isSuperAdmin(ctx) || (isStaff(ctx) && !!data.guideId && data.guideId === ctx.uid)) },
@@ -436,9 +438,10 @@ const WRITE = {
   hostel_bookings: async (ctx, { type, before, after }) => {
     if (!signedIn(ctx)) return false;
     if (type === 'delete') return isSuperAdmin(ctx);
-    if (type === 'create') return after.userId === ctx.uid && after.status === 'pending';
+    // The request is stamped with the member's real guide, so a member cannot send it to someone else to approve.
+    if (type === 'create') return after.userId === ctx.uid && after.status === 'pending' && (after.guideId || null) === (ctx.guideId || null);
     const changed = affectedKeys(before, after);
-    if (hasOnly(changed, ['status', 'staffNotes', 'updatedAt']) && (isSuperAdmin(ctx) || (isStaff(ctx) && !!before.residencyId && residencyIdsOf(ctx).includes(before.residencyId)))) return true;
+    if (hasOnly(changed, ['status', 'staffNotes', 'updatedAt']) && (isSuperAdmin(ctx) || (isStaff(ctx) && ((!!before.guideId && before.guideId === ctx.uid) || (!!before.residencyId && residencyIdsOf(ctx).includes(before.residencyId)))))) return true;
     return ctx.uid === before.userId && before.status === 'pending'
       && hasOnly(changed, ['status', 'updatedAt']) && after.status === 'cancelled';
   },

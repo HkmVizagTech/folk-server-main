@@ -163,7 +163,7 @@ const resolveCheckin = ({ residency, programs, sessions, now = new Date() }) => 
   if (!residency) return { state: STATES.NOT_FOUND };
   const tz = safeTz(residency.timezone);
   const base = { residency: { id: residency.id, name: residency.name || '' } };
-  if (residency.active === false) return { ...base, state: STATES.PAUSED };
+  if (residency.active === false || residency.attendancePaused === true) return { ...base, state: STATES.PAUSED };
 
   const ctx = { rules: classRules(programs, residency.id), sessions, residencyId: residency.id, tz };
   const today = partsOf(now, tz).date;

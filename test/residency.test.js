@@ -89,6 +89,13 @@ test('a guide transfers their own FOLK member to any residency, but not other pe
   fails(await call('listResidencyOptions', {}, 'm1'), 'permission-denied');
 });
 
+test('whoever runs a residency can pause and resume attendance; others cannot', async () => {
+  fails(await call('setAttendancePaused', { residencyId: A, paused: true }, 'm2'), 'permission-denied');
+  ok(await call('setAttendancePaused', { residencyId: A, paused: true }, 'adm'));
+  assert.equal((await pool.query("SELECT extra->>'attendancePaused' AS p FROM residencies WHERE id = $1", [A])).rows[0].p, 'true');
+  ok(await call('setAttendancePaused', { residencyId: A, paused: false }, 'adm'));
+});
+
 test('a preacher with the right sets the weekly class; others cannot', async () => {
   const rule = { residencyId: A, title: 'Sunday class', day: 0, time: '17:30', endTime: '19:30' };
   fails(await call('saveClassRule', rule, 'm3'), 'permission-denied');
