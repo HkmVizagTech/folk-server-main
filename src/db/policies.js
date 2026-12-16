@@ -220,7 +220,8 @@ const READ = {
   prasadam_logs: { list: signedIn, doc: ownerOrStaff },
   accommodation_requests: { list: signedIn, doc: ownerOrStaff },
   seva_registrations: { list: signedIn, doc: ownerOrStaff },
-  hostel_bookings: { list: signedIn, doc: ownerOrStaff },
+  // A stay request belongs to one residency: its owner, an admin and the devotees who run that residency can read it.
+  hostel_bookings: { list: signedIn, doc: (ctx, id, data) => signedIn(ctx) && (!data || data.userId === ctx.uid || isSuperAdmin(ctx) || (isStaff(ctx) && !!data.residencyId && residencyIdsOf(ctx).includes(data.residencyId))) },
   enrollments: { list: signedIn, doc: ownerOrStaff },
   trip_registrations: { list: signedIn, doc: ownerOrStaff },
   payments: { list: signedIn, doc: ownerOrStaff },
@@ -413,14 +414,22 @@ const WRITE = {
       && ['registered', 'cancelled'].includes(after.status);
   },
 
-  hostel_listings: async (ctx) => isStaff(ctx),
+  // A hostel is a residency's own stay: an admin manages any, a devotee only those of the residencies they run.
+  hostel_listings: async (ctx, { type, before, after }) => {
+    if (isSuperAdmin(ctx)) return true;
+    if (!isStaff(ctx)) return false;
+    const mine = (d) => !!d && !!d.residencyId && residencyIdsOf(ctx).includes(d.residencyId);
+    if (type === 'create') return mine(after);
+    if (type === 'delete') return mine(before);
+    return mine(before) && mine(after);
+  },
 
   hostel_bookings: async (ctx, { type, before, after }) => {
     if (!signedIn(ctx)) return false;
     if (type === 'delete') return isSuperAdmin(ctx);
     if (type === 'create') return after.userId === ctx.uid && after.status === 'pending';
     const changed = affectedKeys(before, after);
-    if (isStaff(ctx) && hasOnly(changed, ['status', 'staffNotes', 'updatedAt'])) return true;
+    if (hasOnly(changed, ['status', 'staffNotes', 'updatedAt']) && (isSuperAdmin(ctx) || (isStaff(ctx) && !!before.residencyId && residencyIdsOf(ctx).includes(before.residencyId)))) return true;
     return ctx.uid === before.userId && before.status === 'pending'
       && hasOnly(changed, ['status', 'updatedAt']) && after.status === 'cancelled';
   },

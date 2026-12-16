@@ -79,6 +79,15 @@ const env = {
     templateLang: str('WAPI_TEMPLATE_LANG', 'en'),
   },
 
+  // Omnio SMS (OTP login by text message). Preferred over WhatsApp when OMNIO_SMS_TOKEN is set.
+  sms: {
+    token: str('OMNIO_SMS_TOKEN'),
+    url: str('OMNIO_SMS_URL', 'https://omniosuite.com/api/v1/notify/sms'),
+    notification: str('OMNIO_SMS_NOTIFICATION', 'otplogin'),
+    provider: str('OMNIO_SMS_PROVIDER', 'omnio'),
+    var2: str('OMNIO_SMS_VAR2', 'FOLK Vizag'),
+  },
+
   gupshup: {
     apiKey: str('GUPSHUP_API_KEY'),
     source: str('GUPSHUP_SOURCE'),

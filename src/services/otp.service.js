@@ -49,7 +49,29 @@ const generateOTP = () => {
 
 // WAPI_TOKEN is the name the proven integration uses; FLAXXA_API_KEY is kept
 // as a fallback so an already-configured Railway variable keeps working.
-const isConfigured = () => Boolean(env.wapi.token);
+const smsConfigured = () => Boolean(env.sms.token);
+const isConfigured = () => smsConfigured() || Boolean(env.wapi.token);
+
+// Send the code as a text message through Omnio. var1 is the code, var2 the sender/app label
+// the approved "otplogin" template expects. The token is a Bearer header and never logged.
+const sendOTPviaSms = async (phone, code) => {
+  try {
+    const res = await axios.post(
+      env.sms.url,
+      { to: { phone: `+${phone}` }, notification: env.sms.notification, data: { var1: String(code), var2: env.sms.var2 }, provider: env.sms.provider },
+      { headers: { Authorization: `Bearer ${env.sms.token}`, 'Content-Type': 'application/json' }, timeout: 15000 }
+    );
+    if (res.status < 200 || res.status >= 300 || (res.data && (res.data.success === false || res.data.error))) {
+      log.error(`SMS OTP rejected for +${phone}:`, JSON.stringify(res.data).slice(0, 300));
+      return false;
+    }
+    log.info(`SMS OTP sent to +${phone}.`);
+    return true;
+  } catch (error) {
+    log.error('SMS OTP send failed:', error.response?.data || error.message);
+    return false;
+  }
+};
 
 // Send the code via Flaxxa WAPI's approved `otp` template.
 // Business-initiated WhatsApp messages must use a Meta-approved template.
@@ -100,6 +122,9 @@ const sendOTPviaWhatsApp = async (phone, code) => {
     return false;
   }
 };
+
+// One entry point for every OTP: text message when SMS is configured, otherwise WhatsApp.
+const sendOTP = async (phone, code) => (smsConfigured() ? sendOTPviaSms(phone, code) : sendOTPviaWhatsApp(phone, code));
 
 // Atomically enforce the resend limits and store a fresh code. The old
 // separate "check, then write" pair let parallel requests all pass the check
@@ -154,7 +179,7 @@ const clearOTP = async (phone) => {
 const verifyOTP = async (phone, code) => {
   const submitted = String(code ?? '').trim();
   if (!/^\d{6}$/.test(submitted)) {
-    return { ok: false, reason: 'Enter the 6-digit code from WhatsApp.' };
+    return { ok: false, reason: 'Enter the 6-digit code we sent you.' };
   }
   const ref = db.collection('otp_codes').doc(phone);
 
@@ -198,6 +223,8 @@ const verifyOTP = async (phone, code) => {
 module.exports = {
   generateOTP,
   sendOTPviaWhatsApp,
+  sendOTPviaSms,
+  sendOTP,
   issueOTP,
   verifyOTP,
   clearOTP,
