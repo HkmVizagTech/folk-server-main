@@ -27,6 +27,8 @@ test('only the super admin can change website content', async () => {
   assert.equal(await write(admin, 'programs', 'create', programs), true);
   assert.equal(await write(admin, 'gallery', 'update', { items: [{ title: 'Seva', caption: 'Kitchen' }] }), true);
   assert.equal(await write(admin, 'residency', 'update', { headline: 'Stay close', cards: [{ title: 'Location' }] }), true);
+  assert.equal(await write(admin, 'yatras', 'update', { headline: 'Upcoming yatras', stepsTitle: 'How it works', items: [{ title: 'Choose a yatra', description: 'Browse.' }], ctaLabel: 'Plan with us' }), true);
+  assert.equal(await write(admin, 'yatras', 'update', { ctaTitle: 'x'.repeat(121) }), false);
   assert.equal(await write(admin, 'programs', 'delete', null), true);
   for (const ctx of [guide, member, anon]) {
     assert.equal(await write(ctx, 'programs', 'update', programs), false);
