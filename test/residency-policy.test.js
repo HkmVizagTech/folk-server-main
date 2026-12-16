@@ -145,3 +145,16 @@ test('a hostel belongs to a residency: devotees manage and see the stays of thei
   assert.equal(await write(g, 'hostel_bookings', 'update', 'b', stay, { ...stay, status: 'approved' }), true);
   assert.equal(await write(g, 'hostel_bookings', 'update', 'b', { ...stay, residencyId: 'B' }, { ...stay, residencyId: 'B', status: 'approved' }), false);
 });
+
+test('yatra registrations: an admin sees all, a devotee only the members they guide, a member only their own', () => {
+  const g = { uid: 'g', role: 'folks_head' };
+  const mine = { userId: 'm1', guideId: 'g', status: 'pending' };
+  const theirs = { userId: 'm2', guideId: 'other', status: 'pending' };
+  const unstamped = { userId: 'm3', status: 'pending' };
+  assert.equal(canRead(admin, 'trip_registrations', 'r', theirs), true);
+  assert.equal(canRead(g, 'trip_registrations', 'r', mine), true);
+  assert.equal(canRead(g, 'trip_registrations', 'r', theirs), false);
+  assert.equal(canRead(g, 'trip_registrations', 'r', unstamped), false);
+  assert.equal(canRead({ uid: 'm1', role: 'devotee' }, 'trip_registrations', 'r', mine), true);
+  assert.equal(canRead({ uid: 'm9', role: 'devotee' }, 'trip_registrations', 'r', mine), false);
+});

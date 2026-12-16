@@ -223,7 +223,8 @@ const READ = {
   // A stay request belongs to one residency: its owner, an admin and the devotees who run that residency can read it.
   hostel_bookings: { list: signedIn, doc: (ctx, id, data) => signedIn(ctx) && (!data || data.userId === ctx.uid || isSuperAdmin(ctx) || (isStaff(ctx) && !!data.residencyId && residencyIdsOf(ctx).includes(data.residencyId))) },
   enrollments: { list: signedIn, doc: ownerOrStaff },
-  trip_registrations: { list: signedIn, doc: ownerOrStaff },
+  // An admin sees every registration; a devotee only their own and those of the members they guide (stamped guideId).
+  trip_registrations: { list: signedIn, doc: (ctx, id, data) => signedIn(ctx) && (!data || data.userId === ctx.uid || isSuperAdmin(ctx) || (isStaff(ctx) && !!data.guideId && data.guideId === ctx.uid)) },
   payments: { list: signedIn, doc: ownerOrStaff },
   followups: { list: isStaff, doc: isStaff },
   contact_messages: { list: isStaff, doc: isStaff },
@@ -480,7 +481,7 @@ const WRITE = {
         && (after.paymentOrderId ?? null) === null;
     }
     const changed = affectedKeys(before, after);
-    if (isStaff(ctx) && hasOnly(changed, TRIP_STAFF_FIELDS)) return true;
+    if (hasOnly(changed, TRIP_STAFF_FIELDS) && (isSuperAdmin(ctx) || (isStaff(ctx) && !!before.guideId && before.guideId === ctx.uid))) return true;
     if (ctx.uid !== before.userId) return false;
 
     // Filling in who is travelling, after the seat is taken. A cancelled
