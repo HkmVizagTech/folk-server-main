@@ -12,9 +12,11 @@ router.use(require('./residency.routes'));
 router.use(require('./sadhana.routes'));
 router.use(require('./seva.routes'));
 router.use(require('./payments.routes'));
+router.use(require('./tripDues.routes'));
 router.use(require('./uploads.routes'));
 router.use(require('./admin.routes'));
 router.use(require('./otp.routes'));
+router.use(require('./contact.routes'));
 router.use(require('./broadcast.routes'));
 
 module.exports = router;

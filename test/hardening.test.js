@@ -150,7 +150,7 @@ test('bookings fill the trip up to capacity, then fail with failed-precondition 
   ok(await book('b3', 'cap5', 1));
   assert.equal(await taken('cap5'), 3);
   // detail edits and staff confirming take no extra seat
-  ok(await commit([{ type: 'update', path: 'trip_registrations/b1_cap5', data: { status: 'confirmed', updatedAt: SERVER_TS } }], 'gd'));
+  ok(await commit([{ type: 'update', path: 'trip_registrations/b1_cap5', data: { status: 'confirmed', updatedAt: SERVER_TS } }], 'adm'));
   assert.equal(await taken('cap5'), 3);
   ok(await commit([{ type: 'update', path: 'trip_registrations/b1_cap5', data: { pickup: 'Station', updatedAt: SERVER_TS } }], 'b1'));
   // a cancelled booking cannot be revived by staff into a full trip, but fits once there is room
@@ -159,7 +159,7 @@ test('bookings fill the trip up to capacity, then fail with failed-precondition 
   full(await commit([{ type: 'update', path: 'trip_registrations/b2_cap5', data: { status: 'pending', updatedAt: SERVER_TS } }], 'adm'));
   assert.equal(await taken('cap5'), 5);
   // staff cancelling (reducing seats) is never blocked
-  ok(await commit([{ type: 'update', path: 'trip_registrations/b4_cap5', data: { status: 'cancelled', updatedAt: SERVER_TS } }], 'gd'));
+  ok(await commit([{ type: 'update', path: 'trip_registrations/b4_cap5', data: { status: 'cancelled', updatedAt: SERVER_TS } }], 'adm'));
   assert.equal(await taken('cap5'), 3);
   ok(await commit([{ type: 'delete', path: 'trip_registrations/b3_cap5' }], 'adm'));
   assert.equal(await taken('cap5'), 2);
