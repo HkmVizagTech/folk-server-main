@@ -210,7 +210,8 @@ const READ = {
   class_sessions: { list: signedIn, doc: (ctx, id, data) => ofMyResidency(ctx, data) },
   class_attendance: { list: signedIn, doc: (ctx, id, data) => ofMyResidency(ctx, data) },
   trips: { list: () => true, doc: () => true },
-  notifications: { list: signedIn, doc: signedIn },
+  // A notice with a residencyId (a residency's own event) reaches only that residency's people; the rest are for everyone.
+  notifications: { list: signedIn, doc: (ctx, id, data) => signedIn(ctx) && (!data || !data.residencyId || isSuperAdmin(ctx) || residencyIdsOf(ctx).includes(data.residencyId)) },
   sevas: { list: signedIn, doc: signedIn },
   courses: { list: signedIn, doc: signedIn },
   users: { list: signedIn, doc: (ctx, id) => signedIn(ctx) && (ctx.uid === id || isStaff(ctx)) },
@@ -329,7 +330,12 @@ const WRITE = {
     return !before.ownerId || before.ownerId === ctx.uid;
   },
 
-  notifications: async (ctx, { type }) => (type === 'create' ? isStaff(ctx) : isSuperAdmin(ctx)),
+  notifications: async (ctx, { type, after }) => {
+    if (type !== 'create') return isSuperAdmin(ctx);
+    if (!isStaff(ctx)) return false;
+    // Staff may only address a residency they belong to or run.
+    return !after || !after.residencyId || isSuperAdmin(ctx) || residencyIdsOf(ctx).includes(after.residencyId);
+  },
 
   users: async (ctx, { type, id, before, after }, env) => {
     if (!signedIn(ctx)) return false;

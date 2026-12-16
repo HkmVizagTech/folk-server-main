@@ -158,3 +158,18 @@ test('yatra registrations: an admin sees all, a devotee only the members they gu
   assert.equal(canRead({ uid: 'm1', role: 'devotee' }, 'trip_registrations', 'r', mine), true);
   assert.equal(canRead({ uid: 'm9', role: 'devotee' }, 'trip_registrations', 'r', mine), false);
 });
+
+test('a residency event notice reaches only that residency; public notices reach everyone', async () => {
+  const forA = { type: 'new_event', title: 'Kirtan night', residencyId: 'A' };
+  const pub = { type: 'new_event', title: 'Gita Jayanti' };
+  assert.equal(canRead(memberA, 'notifications', 'n1', forA), true);
+  assert.equal(canRead(memberB, 'notifications', 'n1', forA), false);
+  assert.equal(canRead(loner, 'notifications', 'n1', forA), false);
+  assert.equal(canRead(admin, 'notifications', 'n1', forA), true);
+  assert.equal(canRead(memberB, 'notifications', 'n2', pub), true);
+  const guideOfA = { uid: 'g', role: 'folks_head', managedResidencyIds: ['A'] };
+  assert.equal(await write(guideOfA, 'notifications', 'create', 'n3', null, forA), true);
+  assert.equal(await write(guideOfA, 'notifications', 'create', 'n4', null, { ...forA, residencyId: 'B' }), false);
+  assert.equal(await write(admin, 'notifications', 'create', 'n5', null, { ...forA, residencyId: 'B' }), true);
+  assert.equal(await write(memberA, 'notifications', 'create', 'n6', null, forA), false);
+});
