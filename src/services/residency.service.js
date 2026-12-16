@@ -492,12 +492,19 @@ const getClassAttendance = async (uid, { sessionId }) => {
   const snap = await db.collection('class_attendance').where('sessionId', '==', sessionId).get();
   const rows = snap.docs.map((d) => d.data());
   const homeIds = [...new Set(rows.map((r) => r.homeResidencyId).filter(Boolean))];
+  // Whose people are they: the guide stamped when they were marked, else the one on their profile today.
+  const guides = new Map();
+  await Promise.all([...new Set(rows.filter((r) => !r.guideName).map((r) => r.userId))].slice(0, 300).map(async (id) => {
+    const u = await db.collection('users').doc(id).get();
+    const g = u.exists ? (u.data().guideName || u.data().spiritualGuideName || '') : '';
+    if (g) guides.set(id, g);
+  }));
   const homes = new Map((await Promise.all(homeIds.map((id) => sessions.loadResidency(id)))).filter(Boolean).map((r) => [r.id, r.name]));
   return {
     session: { id: session.id, date: session.date, title: session.title || '', status: session.status },
     canManage: manage,
     present: rows.map((r) => ({
-      userId: r.userId, name: r.name || 'Unnamed', isVisitor: r.isVisitor === true, source: r.source || '', method: r.method || '',
+      userId: r.userId, name: r.name || 'Unnamed', guideName: r.guideName || guides.get(r.userId) || '', isVisitor: r.isVisitor === true, source: r.source || '', method: r.method || '',
       homeResidency: r.isVisitor ? (homes.get(r.homeResidencyId) || '') : '',
       flagged: r.flagged === true, distanceM: Number.isFinite(r.distanceM) ? r.distanceM : null,
       markedAt: r.markedAt && r.markedAt.toDate ? r.markedAt.toDate().toISOString() : r.markedAt || null,

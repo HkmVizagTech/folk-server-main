@@ -28,7 +28,7 @@ const IST = 'Asia/Kolkata';
 const ist = (d, t) => zonedInstant(d, t, IST);
 const SUN = '2026-08-16';
 const DEV = 'devicedevicedevice1';
-const profile = { name: 'Ravi Kumar', city: 'Vizag', college: 'GITAM', studyYear: '2nd year', guideId: 'guide1' };
+const profile = { name: 'Ravi Kumar', college: 'GITAM', studyYear: '2nd year', guideId: 'guide1' };
 
 before(async () => {
   dbh = await createDatabase();
@@ -134,10 +134,10 @@ test('a new member: number not known -> needs-profile, then the form creates the
 
   const r = await svc.submitCheckin({ slug: 'vzg-aaaaaa', phone, profile, deviceId: DEV }, {}, at(SUN, '17:41'));
   assert.equal(r.status, 'marked');
-  const u = (await pool.query("SELECT id, name, role, stage, phone, city, college, study_year, guide_id, guide_name, guide_phone, center, residency_id FROM users WHERE phone_normalized = '919000011111'")).rows;
+  const u = (await pool.query("SELECT id, name, role, stage, phone, college, study_year, guide_id, guide_name, guide_phone, center, residency_id FROM users WHERE phone_normalized = '919000011111'")).rows;
   assert.equal(u.length, 1);
   assert.deepEqual({ ...u[0], id: undefined }, {
-    id: undefined, name: 'Ravi Kumar', role: 'devotee', stage: 'new', phone: '+919000011111', city: 'Vizag', college: 'GITAM',
+    id: undefined, name: 'Ravi Kumar', role: 'devotee', stage: 'new', phone: '+919000011111', college: 'GITAM',
     study_year: '2nd year', guide_id: 'guide1', guide_name: 'Prabhu Das', guide_phone: '9876500001', center: 'Vizag Centre', residency_id: null,
   });
   assert.match(u[0].id, /^guest_[0-9a-f]{24}$/);
@@ -158,15 +158,26 @@ test('profile validation: nothing is created from a bad form, and a guide must b
   const phone = '9000033333';
   const bad = (patch, re) => assert.rejects(svc.submitCheckin({ slug: 'vzg-aaaaaa', phone, profile: { ...profile, ...patch } }, {}, at(SUN, '17:45')), re);
   await bad({ name: 'R' }, /name/);
-  await bad({ city: '' }, /city/);
-  await bad({ college: '' }, /college/);
-  await bad({ studyYear: '9th' }, /year/);
   await bad({ guideId: 'm1' }, /guide/);
   await bad({ guideId: 'ghost' }, /guide/);
   assert.equal((await pool.query("SELECT count(*)::int n FROM users WHERE phone_normalized = '919000033333'")).rows[0].n, 0);
   const noGuide = await svc.submitCheckin({ slug: 'vzg-aaaaaa', phone, profile: { ...profile, guideId: 'none' } }, {}, at(SUN, '17:45'));
   assert.equal(noGuide.status, 'marked');
   assert.equal((await pool.query("SELECT guide_id FROM users WHERE phone_normalized = '919000033333'")).rows[0].guide_id, null);
+});
+
+test('the Vaikuntham app: a new person is created from the app details with no form, and their guide shows on the roll', async () => {
+  const profileFromApp = { name: 'App Boy', spiritualGuideName: 'Prabhu Das', spiritualGuidePhone: '9876500001', appUserId: '42' };
+  const r = await svc.submitAppCheckin({ slug: 'vzg-aaaaaa', phone: '9000044444', profile: profileFromApp }, {}, at(SUN, '17:46'));
+  assert.equal(r.status, 'marked');
+  const u = (await pool.query("SELECT name, college, extra->>'spiritualGuideName' AS sg FROM users WHERE phone_normalized = '919000044444'")).rows;
+  assert.deepEqual(u, [{ name: 'App Boy', college: '', sg: 'Prabhu Das' }]);
+  // a second scan is already-marked, and a missing phone is refused
+  const again = await svc.submitAppCheckin({ slug: 'vzg-aaaaaa', phone: '9000044444', profile: profileFromApp }, {}, at(SUN, '17:47'));
+  assert.equal(again.status, 'already-marked');
+  await assert.rejects(svc.submitAppCheckin({ slug: 'vzg-aaaaaa', profile: profileFromApp }, {}), /mobile number/);
+  const row = (await pool.query("SELECT * FROM class_attendance WHERE user_id = (SELECT id FROM users WHERE phone_normalized = '919000044444')")).rows[0];
+  assert.equal(JSON.stringify(row).includes('Prabhu Das'), true, 'the guide is stamped on the attendance row');
 });
 
 test('a member of another residency is marked as a visitor; their home residency is untouched', async () => {

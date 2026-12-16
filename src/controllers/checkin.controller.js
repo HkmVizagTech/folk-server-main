@@ -6,5 +6,6 @@ const service = require('../services/classAttendance.service');
 exports.getCheckinContext = (data, context) => service.getCheckinContext(data, context);
 exports.lookupAttendee = (data, context) => service.lookupAttendee(data, context);
 exports.submitCheckin = (data, context) => service.submitCheckin(data, context);
+exports.submitAppCheckin = (data, context) => service.submitAppCheckin(data, context);
 exports.sendCheckinOtp = (data, context) => service.sendCheckinOtp(data, context);
 exports.verifyCheckinOtp = (data, context) => service.verifyCheckinOtp(data, context);
