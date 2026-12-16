@@ -77,3 +77,49 @@ test('canViewResidency / canManageResidency', () => {
   assert.equal(canManageResidency({ ...preacherA, residencyManage: 'true' }, 'A'), false, 'must be literally true');
   assert.equal(canManageResidency(preacherA, ''), false);
 });
+
+// ---- a FOLK guide who runs several residencies
+const multiGuide = { uid: 'g2', role: 'folks_head', managedResidencyIds: ['A', 'C'] };
+
+test('a guide sees and manages every residency an admin gave them, and no other', () => {
+  for (const id of ['A', 'C']) {
+    assert.equal(canViewResidency(multiGuide, id), true, id);
+    assert.equal(canManageResidency(multiGuide, id), true, id);
+  }
+  assert.equal(canViewResidency(multiGuide, 'B'), false);
+  assert.equal(canManageResidency(multiGuide, 'B'), false);
+  assert.equal(canManageResidency({ ...guide }, 'A'), false, 'a guide with none runs none');
+  assert.equal(canManageResidency({ ...multiGuide, role: 'devotee' }, 'A'), false, 'only guides get the multi right');
+  for (const col of ['class_sessions', 'class_attendance']) {
+    assert.equal(canRead(multiGuide, col, 'x', { residencyId: 'C' }), true);
+    assert.equal(canRead(multiGuide, col, 'x', { residencyId: 'B' }), false);
+  }
+  assert.equal(canRead(multiGuide, 'residencies', 'C', {}), true);
+  assert.equal(canRead(multiGuide, 'residencies', 'B', {}), false);
+});
+
+test('a guide can add a FOLK member to a residency they run, but not to one they do not, and cannot hand out rights', async () => {
+  const profile = { role: 'devotee', name: 'Ravi' };
+  assert.equal(await write(multiGuide, 'users', 'create', 'm1', null, { ...profile, residencyId: 'C' }), true);
+  assert.equal(await write(multiGuide, 'users', 'create', 'm1', null, { ...profile, residencyId: 'B' }), false);
+  assert.equal(await write(multiGuide, 'users', 'create', 'm1', null, { ...profile, residencyId: 'C', residencyManage: true }), false);
+  assert.equal(await write(multiGuide, 'users', 'create', 'm1', null, { ...profile, managedResidencyIds: ['C'] }), false);
+  assert.equal(await write(multiGuide, 'users', 'update', 'ma', memberA, { ...memberA, residencyId: 'C' }), true, 'move between two they run');
+  assert.equal(await write(multiGuide, 'users', 'update', 'mb', memberB, { ...memberB, residencyId: 'A' }), false, 'cannot take someone out of a residency they do not run');
+  assert.equal(await write(multiGuide, 'users', 'update', 'ma', memberA, { ...memberA, residencyManage: true }), false);
+  assert.equal(await write(multiGuide, 'users', 'update', 'g3', guide, { ...guide, managedResidencyIds: ['A'] }), false, 'only an admin gives a guide residencies');
+  assert.equal(await write(admin, 'users', 'update', 'g3', guide, { ...guide, managedResidencyIds: ['A', 'B'] }), true);
+});
+
+test('an event for one residency is seen by its members, its guides and admins only', async () => {
+  const ev = { audience: 'residency', residencyId: 'A', ownerId: 'g2' };
+  assert.equal(canRead(memberA, 'events', 'e', ev), true);
+  assert.equal(canRead(multiGuide, 'events', 'e', ev), true);
+  assert.equal(canRead(admin, 'events', 'e', ev), true);
+  assert.equal(canRead(memberB, 'events', 'e', ev), false);
+  assert.equal(canRead(anon, 'events', 'e', ev), false);
+  assert.equal(await write(multiGuide, 'events', 'create', 'e1', null, { ...ev }), true);
+  assert.equal(await write(multiGuide, 'events', 'create', 'e1', null, { ...ev, residencyId: 'B' }), false, 'not one they do not run');
+  assert.equal(await write(multiGuide, 'events', 'create', 'e1', null, { audience: 'residency', ownerId: 'g2' }), false, 'needs a residency');
+  assert.equal(await write(admin, 'events', 'create', 'e1', null, { audience: 'residency', residencyId: 'B', ownerId: 'admin1' }), true);
+});

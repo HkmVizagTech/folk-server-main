@@ -14,18 +14,29 @@ const ROOT_ADMIN_UID = 'wRbvUaFiBOYeXEEtF8OuXnzGWXs2';
 // Who an event is for. 'all' is public (it also appears on folkvizag.org);
 // 'mine' is the circle of members a FOLK guide looks after; 'residents' is
 // the FOLK residency. Anything else is refused.
-const EVENT_AUDIENCES = ['all', 'mine', 'residents'];
+const EVENT_AUDIENCES = ['all', 'mine', 'residents', 'residency'];
 
 // A member's journey stage, matching the client's stageOf() (one shared module).
 const { stageOf } = require('../utils/stages');
 
 // Profile fields only the team sets (guide, stage, follow-up bookkeeping).
 const STAFF_MANAGED_FIELDS = ['stage', 'level', 'guideId', 'guideName', 'guidePhone',
-  'nextFollowUpDate', 'lastFollowUpAt', 'lastFollowUpNote', 'modules', 'residencyId', 'residencyManage'];
+  'nextFollowUpDate', 'lastFollowUpAt', 'lastFollowUpNote', 'modules', 'residencyId', 'residencyManage', 'managedResidencyIds'];
 
 // Fields only an admin may write, for anyone (a FOLK guide cannot move a member to another residency, nor
 // grant schedule rights): the member's home residency, the right to manage its schedule, and `modules`.
-const ADMIN_ONLY_USER_FIELDS = ['modules', 'residencyId', 'residencyManage'];
+const ADMIN_ONLY_USER_FIELDS = ['modules', 'residencyId', 'residencyManage', 'managedResidencyIds'];
+
+/**
+ * Every residency this person belongs to or runs: their home residency plus the ones an admin put in their
+ * `managedResidencyIds` (a FOLK guide can run several). Works on a /db ctx or a users document.
+ */
+const residencyIdsOf = (who) => {
+  if (!who) return [];
+  const ids = new Set(Array.isArray(who.managedResidencyIds) ? who.managedResidencyIds.filter((x) => typeof x === 'string' && x) : []);
+  if (who.residencyId) ids.add(who.residencyId);
+  return [...ids];
+};
 
 // `modules` = the app sections an admin has switched on for a member. Only admins may write it
 // (it is also in STAFF_MANAGED_FIELDS so a member cannot touch it on their own profile).
@@ -150,6 +161,12 @@ const validSadhanaProfile = async (ctx, id, before, after, env) => {
   return true;
 };
 
+/** Admin-only user fields a guide may NOT set when adding a member: all of them except a home residency the guide runs. */
+const guideBlockedFields = (ctx, after) => {
+  const allowHome = !after.residencyId || residencyIdsOf(ctx).includes(after.residencyId);
+  return ADMIN_ONLY_USER_FIELDS.filter((k) => !(k === 'residencyId' && allowHome));
+};
+
 // ------------------------------------------------------------------- reads
 // collection → (ctx, id, data) => boolean. `list` says whether a query on the
 // collection is allowed at all (results are then filtered document by document).
@@ -169,12 +186,14 @@ const canSeeEvent = (ctx, data) => {
   if (data.ownerId && data.ownerId === ctx.uid) return true;
   if (audience === 'mine') return !!ctx.guideId && ctx.guideId === data.ownerId;
   if (audience === 'residents') return ctx.stage === 'resident' || isStaff(ctx);
+  // An event for one residency: its members, the guides who run it, and admins.
+  if (audience === 'residency') return !!data.residencyId && residencyIdsOf(ctx).includes(data.residencyId);
   return false;
 };
 
 // A row that belongs to the reader's home residency (admin: any). A missing document leaks nothing.
 const ofMyResidency = (ctx, data) => signedIn(ctx)
-  && (isSuperAdmin(ctx) || !data || (!!ctx.residencyId && data.residencyId === ctx.residencyId));
+  && (isSuperAdmin(ctx) || !data || (!!data.residencyId && residencyIdsOf(ctx).includes(data.residencyId)));
 
 const READ = {
   // Rows are filtered one by one by canSeeEvent, so a guide's private event
@@ -187,7 +206,7 @@ const READ = {
   site_content: { list: () => true, doc: () => true },
   // A residency's own people see their residency's centre, classes and attendance; an admin sees all of them.
   // Other residencies stay invisible (rows are filtered one by one).
-  residencies: { list: signedIn, doc: (ctx, id) => signedIn(ctx) && (isSuperAdmin(ctx) || (!!ctx.residencyId && ctx.residencyId === id)) },
+  residencies: { list: signedIn, doc: (ctx, id) => signedIn(ctx) && (isSuperAdmin(ctx) || residencyIdsOf(ctx).includes(id)) },
   class_sessions: { list: signedIn, doc: (ctx, id, data) => ofMyResidency(ctx, data) },
   class_attendance: { list: signedIn, doc: (ctx, id, data) => ofMyResidency(ctx, data) },
   trips: { list: () => true, doc: () => true },
@@ -272,7 +291,9 @@ const WRITE = {
       if (!isSuperAdmin(ctx)) {
         if (audience === 'all') return false;
         if (after.ownerId !== ctx.uid) return false;
+        if (audience === 'residency' && !residencyIdsOf(ctx).includes(after.residencyId)) return false;
       }
+      if (audience === 'residency' && !after.residencyId) return false;
       return true;
     }
 
@@ -302,6 +323,7 @@ const WRITE = {
       if (before.ownerId !== ctx.uid) return false;
       if (!EVENT_AUDIENCES.includes(after.audience || 'all') || (after.audience || 'all') === 'all') return false;
     }
+    if (after.audience === 'residency' && !residencyIdsOf(ctx).includes(after.residencyId)) return false;
     return !before.ownerId || before.ownerId === ctx.uid;
   },
 
@@ -314,13 +336,20 @@ const WRITE = {
     if (type === 'create') {
       if (ctx.uid === id && !hasAny(keysOf(after), STAFF_MANAGED_FIELDS) && freshSadhanaSummary(after)
           && ((isRoot && after.role === 'admin') || (!isRoot && after.role === 'devotee'))) return true;
-      if (isStaff(ctx) && !isSuperAdmin(ctx) && after.role === 'devotee') return !hasAny(keysOf(after), ADMIN_ONLY_USER_FIELDS);
+      if (isStaff(ctx) && !isSuperAdmin(ctx) && after.role === 'devotee') return !hasAny(keysOf(after), guideBlockedFields(ctx, after));
       return isSuperAdmin(ctx);
     }
     if (isSuperAdmin(ctx)) return true;
     if (ctx.uid === id && isRoot) return true;
     const changed = affectedKeys(before, after);
-    if (changed.includes('role') || hasAny(changed, ADMIN_ONLY_USER_FIELDS)) return false;
+    if (changed.includes('role')) return false;
+    if (hasAny(changed, ADMIN_ONLY_USER_FIELDS)) {
+      // A guide may move a FOLK member into, or out of, a residency the guide runs. Nothing else here is theirs.
+      const onlyHome = changed.every((k) => k === 'residencyId') && isStaff(ctx) && (before.role || 'devotee') === 'devotee'
+        && (!before.residencyId || residencyIdsOf(ctx).includes(before.residencyId))
+        && (!after.residencyId || residencyIdsOf(ctx).includes(after.residencyId));
+      if (!onlyHome) return false;
+    }
     if (ctx.uid === id && !hasAny(changed, STAFF_MANAGED_FIELDS)) {
       return !hasAny(changed, SADHANA_USER_FIELDS) || validSadhanaProfile(ctx, id, before, after, env);
     }
@@ -477,11 +506,16 @@ const canWrite = async (ctx, change, env) => {
   return !!(await rule(ctx, change, env));
 };
 
-/** May this person (a /db ctx or a users document) see the data of that residency? */
+/** May this person (a /db ctx or a users document) see the data of that residency? Admins any; others the ones they belong to or run. */
 const canViewResidency = (who, residencyId) => !!who && !!residencyId
-  && (who.role === 'admin' || (!!who.residencyId && who.residencyId === residencyId));
-/** May they change that residency's class schedule? An admin always; a member only for their own residency and only if an admin switched it on. */
+  && (who.role === 'admin' || residencyIdsOf(who).includes(residencyId));
+/**
+ * May they change that residency's class schedule? An admin always. A FOLK guide for every residency an admin put in
+ * their managedResidencyIds. A member only for their own home residency, and only if an admin switched it on.
+ */
 const canManageResidency = (who, residencyId) => !!who && !!residencyId
-  && (who.role === 'admin' || (who.residencyManage === true && !!who.residencyId && who.residencyId === residencyId));
+  && (who.role === 'admin'
+    || (who.role === 'folks_head' && Array.isArray(who.managedResidencyIds) && who.managedResidencyIds.includes(residencyId))
+    || (who.residencyManage === true && !!who.residencyId && who.residencyId === residencyId));
 
-module.exports = { canViewResidency, canManageResidency, ADMIN_ONLY_USER_FIELDS, SADHANA_MAX_LOG_SCORE, canList, canRead, canWrite, affectedKeys, stageOf, canSeeEvent, validTraveller, ROOT_ADMIN_UID, EVENT_AUDIENCES, ID_TYPES, TRIP_OWNER_DETAIL_FIELDS, READ, WRITE };
+module.exports = { residencyIdsOf, canViewResidency, canManageResidency, ADMIN_ONLY_USER_FIELDS, SADHANA_MAX_LOG_SCORE, canList, canRead, canWrite, affectedKeys, stageOf, canSeeEvent, validTraveller, ROOT_ADMIN_UID, EVENT_AUDIENCES, ID_TYPES, TRIP_OWNER_DETAIL_FIELDS, READ, WRITE };

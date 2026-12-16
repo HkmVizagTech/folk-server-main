@@ -21,6 +21,7 @@ const normalizePhone = (raw) => (typeof raw === 'string' && /^[+\d\s().-]{6,25}$
 const deviceToken = require('../utils/deviceToken');
 const { checkinState } = require('./classSession.service');
 const otpService = require('./otp.service');
+const eventCheckin = require('./eventCheckin');
 const log = require('../utils/logger').create('checkin');
 
 const ts = () => admin.firestore.FieldValue.serverTimestamp();
@@ -183,12 +184,20 @@ const attendanceRef = (sessionId, userId) => db.collection('class_attendance').d
 const getCheckinContext = async (data, context, { now = new Date() } = {}) => {
   const r = await checkinState(data && data.slug, now);
   const out = publicState(r);
-  if (r.state !== 'OPEN') return out;
+  // Events of this residency that are taking attendance now: the same QR marks them, separately from the class.
+  const events = await eventCheckin.loadOpenEvents(r.residencyDoc, now);
+  const classOpen = r.state === 'OPEN';
+  if (events.length) out.events = events.map(eventCheckin.eventView);
+  if (!classOpen && !events.length) return out;
+  if (!classOpen) out.eventOnly = true;
   const [guides, who] = await Promise.all([listGuides(r.residencyDoc.id), identify(context, data.deviceToken)]);
   out.guides = guides;
+  out.state = 'OPEN';
   if (who) {
     out.knownPerson = { firstName: firstName(who.user), source: who.source };
-    out.alreadyMarked = (await attendanceRef(r.session.id, who.user.id).get()).exists;
+    const classDone = !classOpen || (await attendanceRef(r.session.id, who.user.id).get()).exists;
+    const eventsDone = (await Promise.all(events.map((e) => eventCheckin.hasMarked(e, who.user.id)))).every(Boolean);
+    out.alreadyMarked = classDone && eventsDone;
   }
   return out;
 };
@@ -211,9 +220,11 @@ const submitCheckin = async (data, context, { now = new Date() } = {}) => {
   const d = data && typeof data === 'object' ? data : {};
   const r = await checkinState(d.slug, now);
   if (r.state === 'NOT_FOUND') throw new HttpsError('not-found', 'This QR is not active');
-  // Not an error: the page shows the same "no class today / cancelled / closed" message as on load.
-  if (r.state !== 'OPEN') return { status: 'unavailable', ...publicState(r) };
   const residency = r.residencyDoc;
+  const classOpen = r.state === 'OPEN';
+  const events = await eventCheckin.loadOpenEvents(residency, now);
+  // Not an error: the page shows the same "no class today / cancelled / closed" message as on load.
+  if (!classOpen && !events.length) return { status: 'unavailable', ...publicState(r) };
 
   // Where is this person? 'block' refuses a scan from outside the centre; 'flag' records it for the preacher to review.
   const rule = geoRule(residency);
@@ -253,20 +264,38 @@ const submitCheckin = async (data, context, { now = new Date() } = {}) => {
   }
 
   const home = user.residencyId || null;
-  const row = {
-    sessionId: r.session.id, residencyId: residency.id, userId: user.id, name: displayName(user),
-    homeResidencyId: home, isVisitor: !!home && home !== residency.id,
-    method: 'residency-qr', source, markedAt: ts(), deviceId: cleanDeviceId(d.deviceId), ipHash: ipHash(context), flagged,
-    ...(dist !== null ? { distanceM: dist } : {}),
-  };
-  let status = 'marked';
-  try { await attendanceRef(r.session.id, user.id).create(row); } catch (e) {
-    if (!isAlreadyExists(e)) throw e;
-    status = 'already-marked';
+  const isVisitor = !!home && home !== residency.id;
+  const device = cleanDeviceId(d.deviceId);
+  const ip = ipHash(context);
+
+  // 1) The weekly class, when one is on.
+  let classStatus = null;
+  if (classOpen) {
+    const row = {
+      sessionId: r.session.id, residencyId: residency.id, userId: user.id, name: displayName(user),
+      homeResidencyId: home, isVisitor,
+      method: 'residency-qr', source, markedAt: ts(), deviceId: device, ipHash: ip, flagged,
+      ...(dist !== null ? { distanceM: dist } : {}),
+    };
+    classStatus = 'marked';
+    try { await attendanceRef(r.session.id, user.id).create(row); } catch (e) {
+      if (!isAlreadyExists(e)) throw e;
+      classStatus = 'already-marked';
+    }
+    if (classStatus === 'marked') log.info(`${user.id} present at ${r.session.id} (${source})`);
   }
-  if (status === 'marked') log.info(`${user.id} present at ${r.session.id} (${source})`);
+  // 2) Each event of this residency that is on: its own attendance record, so class and event are counted apart.
+  const eventResults = [];
+  for (const ev of events) {
+    const st = await eventCheckin.markEvent(ev, user, { residency, source, isVisitor, home });
+    if (st === 'marked') log.info(`${user.id} present at event ${ev.id} (${source})`);
+    eventResults.push({ ...eventCheckin.eventView(ev), status: st });
+  }
+  const anyNew = classStatus === 'marked' || eventResults.some((e) => e.status === 'marked');
   return {
-    status, firstName: firstName(user), isVisitor: row.isVisitor, session: sessionView(r.session),
+    status: anyNew ? 'marked' : 'already-marked', firstName: firstName(user), isVisitor,
+    ...(classOpen ? { session: sessionView(r.session), classStatus } : {}),
+    events: eventResults,
     residency: { name: residency.name || '' }, deviceToken: deviceToken.sign(secret, user.id, now.getTime()),
   };
 };
@@ -276,7 +305,8 @@ const sendCheckinOtp = async (data, context, { now = new Date() } = {}) => {
   const phone = normalizePhone(data && data.phone);
   if (!isValidIndianPhone(phone)) throw new HttpsError('invalid-argument', 'Please enter a valid 10-digit mobile number');
   const r = await checkinState(data.slug, now);
-  if (r.state !== 'OPEN' || r.residencyDoc.requireOtp !== true) throw new HttpsError('failed-precondition', 'A code is not needed right now');
+  const eventsOn = r.residencyDoc ? await eventCheckin.loadOpenEvents(r.residencyDoc, now) : [];
+  if ((r.state !== 'OPEN' && !eventsOn.length) || r.residencyDoc.requireOtp !== true) throw new HttpsError('failed-precondition', 'A code is not needed right now');
   const code = otpService.generateOTP();
   const issued = await otpService.issueOTP(phone, code);
   if (!issued.ok) throw new HttpsError('resource-exhausted', issued.reason);

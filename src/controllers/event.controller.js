@@ -52,6 +52,15 @@ exports.createEvent = async (data, context) => {
     }
     eventData.audience = audience;
     eventData.ownerId = user.uid;
+    // An event for one residency: an admin may pick any, a guide only one they run.
+    if (audience === 'residency') {
+      const residencyId = optionalString(data.residencyId);
+      if (!residencyId) throw new HttpsError('invalid-argument', 'Choose the residency for this event');
+      const res = await db.collection('residencies').doc(residencyId).get();
+      if (!res.exists) throw new HttpsError('not-found', 'Residency not found');
+      if (user.role !== 'admin' && !policies.canViewResidency(user, residencyId)) throw new HttpsError('permission-denied', 'You do not run this residency');
+      eventData.residencyId = residencyId;
+    }
   }
 
   const batch = db.batch();
