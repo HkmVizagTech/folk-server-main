@@ -146,6 +146,20 @@ test('a hostel belongs to a residency: devotees manage and see the stays of thei
   assert.equal(await write(g, 'hostel_bookings', 'update', 'b', { ...stay, residencyId: 'B' }, { ...stay, residencyId: 'B', status: 'approved' }), false);
 });
 
+test('a stay request goes to the requesting member\'s own guide (and admin), who can approve it', async () => {
+  const guide = { uid: 'gd', role: 'folks_head', managedResidencyIds: [] };
+  const otherGuide = { uid: 'gx', role: 'folks_head', managedResidencyIds: [] };
+  const member = { uid: 'mm', role: 'devotee', guideId: 'gd' };
+  const req = { userId: 'mm', guideId: 'gd', guideName: 'Guide', residencyId: 'A', status: 'pending' };
+  assert.equal(await write(member, 'hostel_bookings', 'create', 'b', null, req), true);
+  assert.equal(await write(member, 'hostel_bookings', 'create', 'b', null, { ...req, guideId: 'gx' }), false, 'cannot choose another approver');
+  assert.equal(canRead(guide, 'hostel_bookings', 'b', req), true);
+  assert.equal(canRead(otherGuide, 'hostel_bookings', 'b', req), false);
+  assert.equal(await write(guide, 'hostel_bookings', 'update', 'b', req, { ...req, status: 'approved' }), true);
+  assert.equal(await write(otherGuide, 'hostel_bookings', 'update', 'b', req, { ...req, status: 'approved' }), false);
+  assert.equal(await write(admin, 'hostel_bookings', 'update', 'b', req, { ...req, status: 'approved' }), true);
+});
+
 test('yatra registrations: an admin sees all, a devotee only the members they guide, a member only their own', () => {
   const g = { uid: 'g', role: 'folks_head' };
   const mine = { userId: 'm1', guideId: 'g', status: 'pending' };
