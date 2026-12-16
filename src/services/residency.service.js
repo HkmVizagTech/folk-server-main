@@ -142,7 +142,6 @@ const assignResidency = async (uid, { userIds, residencyId, manage }) => {
   if (!ids.length) throw new HttpsError('invalid-argument', 'Choose at least one member');
   if (ids.length > 500) throw new HttpsError('invalid-argument', 'Too many members at once (500 at most)');
   if (residencyId) await needResidency(residencyId);
-  if (!isAdmin && residencyId && !canManageResidency(who, residencyId)) throw new HttpsError('permission-denied', 'You do not run this residency');
   let updated = 0;
   for (const id of ids) {
     const ref = db.collection('users').doc(id);
@@ -150,9 +149,10 @@ const assignResidency = async (uid, { userIds, residencyId, manage }) => {
     if (!snap.exists) continue;
     const u = snap.data();
     if (!isAdmin) {
-      // A guide moves FOLK members only, and takes them out only of a residency they run.
+      // A guide transfers FOLK members only (never a role), and only people who are theirs: guided by them, or living in
+      // a residency they run. The new residency can be any, so a member can be handed to another residency.
       if ((u.role || 'devotee') !== 'devotee') continue;
-      if (!residencyId && !(u.residencyId && canManageResidency(who, u.residencyId))) continue;
+      if (!(u.guideId === uid || (u.residencyId && canManageResidency(who, u.residencyId)))) continue;
     }
     const patch = { updatedAt: ts() };
     if (residencyId) {
@@ -165,6 +165,7 @@ const assignResidency = async (uid, { userIds, residencyId, manage }) => {
     await ref.update(patch);
     updated += 1;
   }
+  if (!isAdmin && updated === 0) throw new HttpsError('permission-denied', 'These members are not under your care, so you cannot transfer them');
   return { success: true, updated };
 };
 
@@ -376,6 +377,14 @@ const listResidencies = async (uid, { now = new Date() } = {}) => {
   const out = [];
   for (const d of snap.docs) out.push(await summarize({ id: d.id, ...d.data() }, now, guides));
   return out.sort((a, b) => a.name.localeCompare(b.name));
+};
+
+/** Every residency by name, so a guide can hand a member over to one they do not run. Names only. */
+const listResidencyOptions = async (uid) => {
+  const who = await loadViewer(uid);
+  if (!who || (who.role !== 'admin' && who.role !== 'folks_head')) throw new HttpsError('permission-denied', 'Only an admin or a FOLK guide can do this');
+  const snap = await db.collection('residencies').get();
+  return snap.docs.filter((d) => d.data().active !== false).map((d) => ({ id: d.id, name: text(d.data().name, 120) })).sort((a, b) => a.name.localeCompare(b.name));
 };
 
 /** The residencies the signed-in guide runs (or an ordinary member belongs to), with the same summary. */
@@ -693,7 +702,7 @@ const getMembersClassActivity = async (uid, { guideId, now = new Date() } = {}) 
 };
 
 module.exports = {
-  getMembersClassActivity, getMemberProfile, getEventAttendance, listPublicResidencies, saveResidency, assignResidency, setResidencyGuides, setGuideResidencies, listGuides, listMyResidencies, listResidencies, getResidencyOverview, getResidencyMembers, getClassAttendance,
+  getMembersClassActivity, getMemberProfile, getEventAttendance, listPublicResidencies, saveResidency, assignResidency, setResidencyGuides, setGuideResidencies, listGuides, listMyResidencies, listResidencyOptions, listResidencies, getResidencyOverview, getResidencyMembers, getClassAttendance,
   markClassAttendanceManual, removeClassAttendance, ensureClassSession, saveClassRule, deleteClassRule,
   rotateResidencySlug, exportClassAttendance,
 };

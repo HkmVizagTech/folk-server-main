@@ -31,9 +31,14 @@ const ledgerOf = async (reg, trip) => {
   return { seats, total: c.total, reservation, paid, due: c.due, state };
 };
 
+const STAFF = ['admin', 'folks_head'];
+
 /** The signed-in member's own yatra dues. */
 const getMyTripDues = async (uid) => {
   if (!uid) throw new HttpsError('unauthenticated', 'Please login first');
+  // Admins and devotees (guides) are the team, not paying members: nothing is owed by them.
+  const meDoc = await db.collection('users').doc(uid).get();
+  if (meDoc.exists && STAFF.includes(meDoc.data().role)) return { items: [], totalDue: 0 };
   const snap = await db.collection('trip_registrations').where('userId', '==', uid).get();
   const out = [];
   for (const d of snap.docs) {
@@ -73,6 +78,7 @@ const getTripDues = async (uid, { tripId }) => {
     if (String(reg.status || '').toLowerCase() === 'cancelled') continue;
     const u = reg.userId ? await db.collection('users').doc(reg.userId).get() : null;
     const member = u && u.exists ? u.data() : {};
+    if (STAFF.includes(member.role)) continue; // the team (admin, devotees) owes nothing
     if (me.role !== 'admin') {
       const ok = member.guideId === uid || (member.residencyId && mine.includes(member.residencyId));
       if (!ok) { hidden += 1; continue; }

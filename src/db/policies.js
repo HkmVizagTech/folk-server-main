@@ -214,7 +214,9 @@ const READ = {
   notifications: { list: signedIn, doc: (ctx, id, data) => signedIn(ctx) && (!data || !data.residencyId || isSuperAdmin(ctx) || residencyIdsOf(ctx).includes(data.residencyId)) },
   sevas: { list: signedIn, doc: signedIn },
   courses: { list: signedIn, doc: signedIn },
-  users: { list: signedIn, doc: (ctx, id) => signedIn(ctx) && (ctx.uid === id || isStaff(ctx)) },
+  // A profile is readable by its owner and an admin. A devotee (guide) sees only the FOLK members they guide, or who live
+  // in a residency they run, not every member of the club.
+  users: { list: signedIn, doc: (ctx, id, data) => signedIn(ctx) && (ctx.uid === id || isSuperAdmin(ctx) || (isStaff(ctx) && !!data && (data.guideId === ctx.uid || (!!data.residencyId && residencyIdsOf(ctx).includes(data.residencyId))))) },
   registrations: { list: signedIn, doc: ownerOrStaff },
   sadhana_logs: { list: signedIn, doc: ownerOrStaff },
   attendance: { list: signedIn, doc: ownerOrStaff },
@@ -352,10 +354,10 @@ const WRITE = {
     const changed = affectedKeys(before, after);
     if (changed.includes('role')) return false;
     if (hasAny(changed, ADMIN_ONLY_USER_FIELDS)) {
-      // A guide may move a FOLK member into, or out of, a residency the guide runs. Nothing else here is theirs.
+      // A guide may transfer one of their FOLK members (guided by them, or living in a residency they run) to any
+      // residency. Never a role, never schedule rights.
       const onlyHome = changed.every((k) => k === 'residencyId') && isStaff(ctx) && (before.role || 'devotee') === 'devotee'
-        && (!before.residencyId || residencyIdsOf(ctx).includes(before.residencyId))
-        && (!after.residencyId || residencyIdsOf(ctx).includes(after.residencyId));
+        && (before.guideId === ctx.uid || (!!before.residencyId && residencyIdsOf(ctx).includes(before.residencyId)));
       if (!onlyHome) return false;
     }
     if (ctx.uid === id && !hasAny(changed, STAFF_MANAGED_FIELDS)) {
