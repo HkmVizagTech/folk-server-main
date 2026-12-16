@@ -16,7 +16,7 @@ exports.sendOtp = async (data) => {
   const issued = await otpService.issueOTP(phone, code);
   if (!issued.ok) throw new Error(issued.reason);
 
-  const delivered = await otpService.sendOTPviaWhatsApp(phone, code);
+  const delivered = await otpService.sendOTP(phone, code);
 
   // If a Flaxxa key is configured, a failed delivery must surface as an error
   // so nobody is told "OTP sent" when nothing arrived. Gating on the key (not

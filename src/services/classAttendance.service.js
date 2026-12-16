@@ -310,7 +310,7 @@ const sendCheckinOtp = async (data, context, { now = new Date() } = {}) => {
   const code = otpService.generateOTP();
   const issued = await otpService.issueOTP(phone, code);
   if (!issued.ok) throw new HttpsError('resource-exhausted', issued.reason);
-  const delivered = await otpService.sendOTPviaWhatsApp(phone, code);
+  const delivered = await otpService.sendOTP(phone, code);
   if (otpService.isConfigured() && !delivered) {
     await otpService.clearOTP(phone);
     throw new HttpsError('unavailable', 'Could not send the code right now. Please try again, or ask a volunteer to check you in.');

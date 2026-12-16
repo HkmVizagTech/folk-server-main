@@ -123,3 +123,25 @@ test('an event for one residency is seen by its members, its guides and admins o
   assert.equal(await write(multiGuide, 'events', 'create', 'e1', null, { audience: 'residency', ownerId: 'g2' }), false, 'needs a residency');
   assert.equal(await write(admin, 'events', 'create', 'e1', null, { audience: 'residency', residencyId: 'B', ownerId: 'admin1' }), true);
 });
+
+test('a hostel belongs to a residency: devotees manage and see the stays of their own residencies only', async () => {
+  const g = { uid: 'g', role: 'folks_head', managedResidencyIds: ['A'] };
+  const own = { residencyId: 'A', name: 'Block' };
+  const other = { residencyId: 'B', name: 'Block' };
+  assert.equal(await write(admin, 'hostel_listings', 'create', 'h', null, other), true);
+  assert.equal(await write(g, 'hostel_listings', 'create', 'h', null, own), true);
+  assert.equal(await write(g, 'hostel_listings', 'create', 'h', null, other), false);
+  assert.equal(await write(g, 'hostel_listings', 'create', 'h', null, { name: 'No residency' }), false);
+  assert.equal(await write(g, 'hostel_listings', 'update', 'h', own, other), false);
+  assert.equal(await write(memberA, 'hostel_listings', 'create', 'h', null, own), false);
+
+  const stay = { userId: 'ma', residencyId: 'A', status: 'pending' };
+  assert.equal(canRead(g, 'hostel_bookings', 'b', stay), true);
+  assert.equal(canRead(g, 'hostel_bookings', 'b', { ...stay, residencyId: 'B' }), false);
+  assert.equal(canRead(g, 'hostel_bookings', 'b', { userId: 'ma', status: 'pending' }), false);
+  assert.equal(canRead(admin, 'hostel_bookings', 'b', { ...stay, residencyId: 'B' }), true);
+  assert.equal(canRead(memberA, 'hostel_bookings', 'b', stay), true);
+  assert.equal(canRead(memberB, 'hostel_bookings', 'b', stay), false);
+  assert.equal(await write(g, 'hostel_bookings', 'update', 'b', stay, { ...stay, status: 'approved' }), true);
+  assert.equal(await write(g, 'hostel_bookings', 'update', 'b', { ...stay, residencyId: 'B' }, { ...stay, residencyId: 'B', status: 'approved' }), false);
+});
