@@ -127,16 +127,32 @@ const listGuides = async (residencyId) => {
     .map((g) => ({ id: g.id, name: displayName(g) }));
 };
 
+/**
+ * The details the Vaikuntham app already holds for its signed-in user (it vouches for them with the integration key):
+ * name, phone and the user's own spiritual guide. College and year are optional because the app has neither.
+ */
+const cleanAppProfile = (p) => {
+  const profile = p && typeof p === 'object' ? p : {};
+  const name = str(profile.name, 80);
+  if (name.length < 2) throw new HttpsError('invalid-argument', 'The app profile has no name');
+  return {
+    name, college: str(profile.college, 120),
+    studyYear: STUDY_YEARS.includes(profile.studyYear) ? profile.studyYear : '',
+    spiritualGuideName: str(profile.spiritualGuideName, 80), spiritualGuidePhone: str(profile.spiritualGuidePhone, 20),
+    appUserId: str(profile.appUserId, 30),
+  };
+};
+
+/** The guide to show next to a person: their FOLK guide, else the spiritual guide they gave in the app. */
+const guideNameOf = (u) => str((u && (u.guideName || u.spiritualGuideName)) || '', 80);
+
 const cleanProfile = async (p) => {
   const profile = p && typeof p === 'object' ? p : {};
   const name = str(profile.name, 80);
   if (name.length < 2) throw new HttpsError('invalid-argument', 'Please enter your name');
-  const city = str(profile.city, 60);
-  if (!city) throw new HttpsError('invalid-argument', 'Please enter your city');
+  // College and year are optional: the Vaikuntham app does not have them, so they are not required here either.
   const college = str(profile.college, 120);
-  if (!college) throw new HttpsError('invalid-argument', 'Please enter your college');
   const studyYear = STUDY_YEARS.includes(profile.studyYear) ? profile.studyYear : '';
-  if (!studyYear) throw new HttpsError('invalid-argument', 'Please choose your year of study');
   let guide = null;
   if (typeof profile.guideId === 'string' && profile.guideId && profile.guideId !== 'none') {
     const g = await loadUser(profile.guideId);
@@ -144,16 +160,17 @@ const cleanProfile = async (p) => {
     if (!g || g.role !== 'folks_head') throw new HttpsError('invalid-argument', 'Please choose a guide from the list');
     guide = { guideId: g.id, guideName: displayName(g), guidePhone: str(g.phone, 20) };
   }
-  return { name, city, college, studyYear, guide };
+  return { name, college, studyYear, guide };
 };
 
 const createGuest = async (phone, p, residency) => {
   const id = guestId(phone);
   const doc = {
     uid: id, name: p.name, phone: `+${phone}`, phoneNormalized: phone, role: 'devotee', stage: 'new',
-    city: p.city, college: p.college, studyYear: p.studyYear, center: residency.name || '',
+    college: p.college, studyYear: p.studyYear, center: residency.name || '',
     ...(p.guide || {}),
-    metadata: { source: 'residency-qr', residencyId: residency.id },
+    ...(p.spiritualGuideName ? { spiritualGuideName: p.spiritualGuideName, spiritualGuidePhone: p.spiritualGuidePhone || '' } : {}),
+    metadata: { source: p.appUserId ? 'vaikuntham-app' : 'residency-qr', residencyId: residency.id, ...(p.appUserId ? { appUserId: p.appUserId } : {}) },
     createdAt: ts(), updatedAt: ts(),
   };
   try { await db.collection('users').doc(id).create(doc); } catch (e) { if (!isAlreadyExists(e)) throw e; }
@@ -213,7 +230,7 @@ const lookupAttendee = async (data, context, { now = new Date() } = {}) => {
   return member ? { found: true, maskedName: maskName(member) } : { found: false };
 };
 
-const submitCheckin = async (data, context, { now = new Date() } = {}) => {
+const submitCheckin = async (data, context, { now = new Date(), trusted = false } = {}) => {
   const d = data && typeof data === 'object' ? data : {};
   const r = await checkinState(d.slug, now);
   if (r.state === 'NOT_FOUND') throw new HttpsError('not-found', 'This QR is not active');
@@ -243,16 +260,21 @@ const submitCheckin = async (data, context, { now = new Date() } = {}) => {
     const phone = normalizePhone(rawPhone);
     if (!isValidIndianPhone(phone)) throw new HttpsError('invalid-argument', 'Please enter a valid 10-digit mobile number');
     // OTP on: any check-in that goes by phone number must carry a fresh proof for exactly this number.
-    if (residency.requireOtp === true && !deviceToken.verifyProof(secret, d.otpProof, phone, now.getTime())) {
+    if (!trusted && residency.requireOtp === true && !deviceToken.verifyProof(secret, d.otpProof, phone, now.getTime())) {
       return { status: 'needs-otp', ...publicState(r) };
     }
     noteProbe(cleanDeviceId(d.deviceId) || ipHash(context) || 'anon', phone, now.getTime());
     user = await findMemberByPhone(phone);
-    if (user) source = 'phone';
-    else if (!d.profile) return { status: 'needs-profile', ...publicState(r), guides: await listGuides(residency.id) };
+    if (user) {
+      source = trusted ? 'vaikuntham-app' : 'phone';
+      // A known person who has no guide on file gets the one the app holds, so the roll shows who guides them.
+      const sg = trusted ? cleanAppProfile(d.profile).spiritualGuideName : '';
+      if (sg && !guideNameOf(user)) await db.collection('users').doc(user.id).update({ spiritualGuideName: sg, updatedAt: ts() });
+      if (sg && !guideNameOf(user)) user = { ...user, spiritualGuideName: sg };
+    } else if (!d.profile) return { status: 'needs-profile', ...publicState(r), guides: await listGuides(residency.id) };
     else {
-      user = await createGuest(phone, await cleanProfile(d.profile), residency);
-      source = 'new-member';
+      user = await createGuest(phone, trusted ? cleanAppProfile(d.profile) : await cleanProfile(d.profile), residency);
+      source = trusted ? 'vaikuntham-app' : 'new-member';
     }
   } else {
     const who = await identify(context, d.deviceToken);
@@ -270,8 +292,8 @@ const submitCheckin = async (data, context, { now = new Date() } = {}) => {
   if (classOpen) {
     const row = {
       sessionId: r.session.id, residencyId: residency.id, userId: user.id, name: displayName(user),
-      homeResidencyId: home, isVisitor,
-      method: 'residency-qr', source, markedAt: ts(), deviceId: device, ipHash: ip, flagged,
+      homeResidencyId: home, isVisitor, guideName: guideNameOf(user),
+      method: trusted ? 'vaikuntham-app' : 'residency-qr', source, markedAt: ts(), deviceId: device, ipHash: ip, flagged,
       ...(dist !== null ? { distanceM: dist } : {}),
     };
     classStatus = 'marked';
@@ -295,6 +317,16 @@ const submitCheckin = async (data, context, { now = new Date() } = {}) => {
     events: eventResults,
     residency: { name: residency.name || '' }, deviceToken: deviceToken.sign(secret, user.id, now.getTime()),
   };
+};
+
+/**
+ * A scan made inside the Vaikuntham app. The app's server vouches for the person (name, phone, spiritual guide), so
+ * there is no form and no OTP: a new person is created from those details, a known one is simply marked present.
+ */
+const submitAppCheckin = async (data, context, opts = {}) => {
+  const d = data && typeof data === 'object' ? data : {};
+  if (!d.phone) throw new HttpsError('invalid-argument', 'The app profile has no mobile number');
+  return submitCheckin({ slug: d.slug, phone: d.phone, profile: d.profile, deviceId: d.deviceId, geo: d.geo }, context, { ...opts, trusted: true });
 };
 
 /** Send the WhatsApp code that proves a phone number, only for a residency that asks for it and only while class is on. */
@@ -326,6 +358,6 @@ const verifyCheckinOtp = async (data, context, { now = new Date() } = {}) => {
 };
 
 module.exports = {
-  getCheckinContext, lookupAttendee, submitCheckin, sendCheckinOtp, verifyCheckinOtp,
+  getCheckinContext, lookupAttendee, submitCheckin, submitAppCheckin, sendCheckinOtp, verifyCheckinOtp,
   _test: { distanceM, maskName, signProof: (phone, t) => deviceToken.signProof(secret, phone, t), guestId, noteProbe, probes, sign: (id, t) => deviceToken.sign(secret, id, t), PROBE_LIMIT },
 };

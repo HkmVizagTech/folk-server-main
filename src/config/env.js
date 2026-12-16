@@ -101,6 +101,11 @@ const env = {
     tokenSecret: str('ATTENDANCE_TOKEN_SECRET'),
   },
 
+  // Shared secret the Vaikuntham app's server sends (X-API-Key) when a member scans a residency QR inside the app.
+  integration: {
+    appKey: str('APP_INTEGRATION_KEY'),
+  },
+
   // Cloudflare R2. Values are kept raw: "missing" checks differ (whitespace-only
   // counts as missing for /uploadConfig), see upload.service.
   r2: {
