@@ -12,7 +12,8 @@
  */
 const { db, admin } = require('../config/firebase');
 const { HttpsError } = require('../utils/errors');
-const { canViewResidency, canManageResidency } = require('../db/policies');
+const { residencyIdsOf, canViewResidency, canManageResidency } = require('../db/policies');
+const eventCheckin = require('./eventCheckin');
 const sessions = require('./classSession.service');
 const { classesOn, classRules, partsOf, addDays, safeTz, TIME_RE } = require('./classSchedule');
 
@@ -128,21 +129,35 @@ const saveResidency = async (uid, d) => {
   throw new HttpsError('internal', 'Could not create a unique QR address. Please try again.');
 };
 
-/** Put members into a residency (or take them out with residencyId null), and switch the schedule right on or off. */
+/**
+ * Put members into a residency (or take them out with residencyId null), and switch the schedule right on or off.
+ * An admin does it for any residency. A FOLK guide only for a residency they run, and cannot grant the schedule right.
+ */
 const assignResidency = async (uid, { userIds, residencyId, manage }) => {
-  await adminOnly(uid);
+  const who = await loadViewer(uid);
+  const isAdmin = !!who && who.role === 'admin';
+  const isGuide = !!who && who.role === 'folks_head';
+  if (!isAdmin && !isGuide) throw new HttpsError('permission-denied', 'Only an admin or a FOLK guide can do this');
   const ids = [...new Set(Array.isArray(userIds) ? userIds.filter((x) => typeof x === 'string' && x && !x.includes('/')) : [])];
   if (!ids.length) throw new HttpsError('invalid-argument', 'Choose at least one member');
   if (ids.length > 500) throw new HttpsError('invalid-argument', 'Too many members at once (500 at most)');
   if (residencyId) await needResidency(residencyId);
+  if (!isAdmin && residencyId && !canManageResidency(who, residencyId)) throw new HttpsError('permission-denied', 'You do not run this residency');
   let updated = 0;
   for (const id of ids) {
     const ref = db.collection('users').doc(id);
-    if (!(await ref.get()).exists) continue;
+    const snap = await ref.get();
+    if (!snap.exists) continue;
+    const u = snap.data();
+    if (!isAdmin) {
+      // A guide moves FOLK members only, and takes them out only of a residency they run.
+      if ((u.role || 'devotee') !== 'devotee') continue;
+      if (!residencyId && !(u.residencyId && canManageResidency(who, u.residencyId))) continue;
+    }
     const patch = { updatedAt: ts() };
     if (residencyId) {
       patch.residencyId = residencyId;
-      if (manage !== undefined) patch.residencyManage = manage === true;
+      if (isAdmin && manage !== undefined) patch.residencyManage = manage === true;
     } else {
       patch.residencyId = FV().delete();
       patch.residencyManage = FV().delete();
@@ -151,6 +166,52 @@ const assignResidency = async (uid, { userIds, residencyId, manage }) => {
     updated += 1;
   }
   return { success: true, updated };
+};
+
+/**
+ * Admin: choose which FOLK guides run a residency. A guide can run several, so this edits each guide's
+ * `managedResidencyIds`; the guides not in the list lose this residency, the ones in the list gain it.
+ */
+const setResidencyGuides = async (uid, { residencyId, guideIds }) => {
+  await adminOnly(uid);
+  await needResidency(residencyId);
+  const want = new Set(Array.isArray(guideIds) ? guideIds.filter((x) => typeof x === 'string' && x && !x.includes('/')) : []);
+  const snap = await db.collection('users').where('role', '==', 'folks_head').get();
+  const known = new Set(snap.docs.map((d) => d.id));
+  for (const id of want) if (!known.has(id)) throw new HttpsError('invalid-argument', 'Only FOLK guides can run a residency');
+  let changed = 0;
+  for (const d of snap.docs) {
+    const cur = Array.isArray(d.data().managedResidencyIds) ? d.data().managedResidencyIds : [];
+    const has = cur.includes(residencyId);
+    if (want.has(d.id) === has) continue;
+    const next = want.has(d.id) ? [...cur, residencyId] : cur.filter((x) => x !== residencyId);
+    await db.collection('users').doc(d.id).update({ managedResidencyIds: next, updatedAt: ts() });
+    changed += 1;
+  }
+  return { success: true, changed };
+};
+
+/** Admin: set the complete list of residencies one FOLK guide runs. */
+const setGuideResidencies = async (uid, { userId, residencyIds }) => {
+  await adminOnly(uid);
+  if (typeof userId !== 'string' || !userId || userId.includes('/')) throw new HttpsError('invalid-argument', 'Choose a guide');
+  const ref = db.collection('users').doc(userId);
+  const snap = await ref.get();
+  if (!snap.exists || snap.data().role !== 'folks_head') throw new HttpsError('invalid-argument', 'Only FOLK guides can run residencies');
+  const ids = [...new Set(Array.isArray(residencyIds) ? residencyIds.filter((x) => typeof x === 'string' && x && !x.includes('/')) : [])].slice(0, 100);
+  for (const id of ids) await needResidency(id);
+  await ref.update({ managedResidencyIds: ids, updatedAt: ts() });
+  return { success: true, count: ids.length };
+};
+
+/** Admin: the FOLK guides, for the "who runs this residency" picker. */
+const listGuides = async (uid) => {
+  await adminOnly(uid);
+  const snap = await db.collection('users').where('role', '==', 'folks_head').get();
+  return snap.docs.map((d) => ({
+    id: d.id, name: displayName(d.data()), phone: d.data().phone || '',
+    residencyIds: Array.isArray(d.data().managedResidencyIds) ? d.data().managedResidencyIds : [],
+  })).sort((a, b) => a.name.localeCompare(b.name));
 };
 
 /**
@@ -181,6 +242,37 @@ const countBySession = (rows) => {
 };
 
 const ZERO = { present: 0, visitors: 0, newMembers: 0 };
+
+/** This residency's own events (a month back, anything upcoming) with how many scanned in. Counts are for the people who run it. */
+const loadResidencyEvents = async (residencyId, tz, now, withCounts) => {
+  const snap = await db.collection('events').where('audience', '==', 'residency').get();
+  const from = now.getTime() - 30 * 24 * 3600 * 1000;
+  const rows = snap.docs.map((d) => ({ id: d.id, ...d.data() })).filter((e) => e.residencyId === residencyId)
+    .map((e) => ({ e, w: eventCheckin.eventWindow(e, tz) })).filter((x) => x.w && x.w.startsAt.getTime() >= from)
+    .sort((a, b) => b.w.startsAt - a.w.startsAt).slice(0, 12);
+  const counts = withCounts ? await Promise.all(rows.map(({ e }) => db.collection('attendance').where('eventId', '==', e.id).get().then((s) => s.size))) : [];
+  return rows.map(({ e, w }, i) => ({
+    id: e.id, title: String(e.title || ''), category: e.category || '', location: e.location || '', description: e.description || '',
+    startsAt: w.startsAt.toISOString(), open: eventCheckin.isOn(w, now), past: now >= w.closesAt,
+    ...(withCounts ? { attended: counts[i] } : {}),
+  }));
+};
+
+/** Who scanned in to one residency event. For the people who run that residency. */
+const getEventAttendance = async (uid, { eventId }) => {
+  if (typeof eventId !== 'string' || !eventId || eventId.includes('/')) throw new HttpsError('invalid-argument', 'Missing event');
+  const snap = await db.collection('events').doc(eventId).get();
+  if (!snap.exists || snap.data().audience !== 'residency' || !snap.data().residencyId) throw new HttpsError('not-found', 'Event not found');
+  const ev = { id: snap.id, ...snap.data() };
+  const { manage } = await viewerFor(uid, ev.residencyId);
+  if (!manage) throw new HttpsError('permission-denied', 'Only the people who run this residency can see who attended');
+  const rows = await db.collection('attendance').where('eventId', '==', eventId).get();
+  return {
+    event: { id: ev.id, title: String(ev.title || ''), date: ev.date || '' },
+    attendees: rows.docs.map((d) => { const r = d.data(); return { id: r.userId, name: r.name || 'Unnamed', isVisitor: r.isVisitor === true, method: r.method || '', at: r.createdAt || r.timestamp || null }; })
+      .sort((a, b) => a.name.localeCompare(b.name)),
+  };
+};
 
 const getResidencyOverview = async (uid, { residencyId, now = new Date() }) => {
   const { manage, who } = await viewerFor(uid, residencyId);
@@ -225,6 +317,7 @@ const getResidencyOverview = async (uid, { residencyId, now = new Date() }) => {
     }
   }
   const members = memberSnap.docs;
+  const events = await loadResidencyEvents(residencyId, tz, now, manage);
 
   return {
     residency: {
@@ -245,6 +338,7 @@ const getResidencyOverview = async (uid, { residencyId, now = new Date() }) => {
     recent,
     away,
     memberCount: members.length,
+    events,
     totals: {
       sessions: recent.length,
       averagePresent: recent.length ? Math.round(recent.reduce((n, s) => n + s.present, 0) / recent.length) : 0,
@@ -252,29 +346,49 @@ const getResidencyOverview = async (uid, { residencyId, now = new Date() }) => {
   };
 };
 
-/** Residencies for the admin list: each with member count and its next class. */
+/** One residency's summary: member count, next class, who runs it. */
+const summarize = async (r, now, guides) => {
+  const tz = safeTz(r.timezone);
+  const [programs, rows, members] = await Promise.all([
+    sessions.loadPrograms(r.id), sessions.loadSessions(r.id, partsOf(now, tz).date),
+    db.collection('users').where('residencyId', '==', r.id).get(),
+  ]);
+  const ctx = { rules: classRules(programs, r.id), sessions: rows, residencyId: r.id, tz };
+  const today = partsOf(now, tz).date;
+  let next = null;
+  for (let i = 0; i <= UPCOMING_DAYS && !next; i += 1) {
+    next = classesOn(addDays(today, i), ctx).find((c) => c.status === 'scheduled' && (i > 0 || c.startsAt > now)) || null;
+  }
+  return {
+    id: r.id, name: r.name, address: r.address || '', slug: r.slug, active: r.active !== false, timezone: tz,
+    memberCount: members.size, nextClass: next ? { date: next.date, title: next.title, startsAt: next.startsAt.toISOString() } : null,
+    managers: members.docs.filter((m) => m.data().residencyManage === true).map((m) => displayName(m.data())),
+    guides: guides.filter((g) => Array.isArray(g.managedResidencyIds) && g.managedResidencyIds.includes(r.id)).map((g) => ({ id: g.id, name: displayName(g) })),
+  };
+};
+
+const loadGuides = async () => (await db.collection('users').where('role', '==', 'folks_head').get()).docs.map((d) => ({ id: d.id, ...d.data() }));
+
+/** Residencies for the admin list: each with member count, next class and the guides who run it. */
 const listResidencies = async (uid, { now = new Date() } = {}) => {
   await adminOnly(uid);
+  const [snap, guides] = await Promise.all([db.collection('residencies').get(), loadGuides()]);
+  const out = [];
+  for (const d of snap.docs) out.push(await summarize({ id: d.id, ...d.data() }, now, guides));
+  return out.sort((a, b) => a.name.localeCompare(b.name));
+};
+
+/** The residencies the signed-in guide runs (or an ordinary member belongs to), with the same summary. */
+const listMyResidencies = async (uid, { now = new Date() } = {}) => {
+  const who = await loadViewer(uid);
+  if (!who) throw new HttpsError('permission-denied', 'Unknown user');
+  const ids = who.role === 'admin' ? null : residencyIdsOf(who);
+  if (ids && !ids.length) return [];
   const snap = await db.collection('residencies').get();
   const out = [];
   for (const d of snap.docs) {
-    const r = { id: d.id, ...d.data() };
-    const tz = safeTz(r.timezone);
-    const [programs, rows, members] = await Promise.all([
-      sessions.loadPrograms(r.id), sessions.loadSessions(r.id, partsOf(now, tz).date),
-      db.collection('users').where('residencyId', '==', r.id).get(),
-    ]);
-    const ctx = { rules: classRules(programs, r.id), sessions: rows, residencyId: r.id, tz };
-    const today = partsOf(now, tz).date;
-    let next = null;
-    for (let i = 0; i <= UPCOMING_DAYS && !next; i += 1) {
-      next = classesOn(addDays(today, i), ctx).find((c) => c.status === 'scheduled' && (i > 0 || c.startsAt > now)) || null;
-    }
-    out.push({
-      id: r.id, name: r.name, address: r.address || '', slug: r.slug, active: r.active !== false, timezone: tz,
-      memberCount: members.size, nextClass: next ? { date: next.date, title: next.title, startsAt: next.startsAt.toISOString() } : null,
-      managers: members.docs.filter((m) => m.data().residencyManage === true).map((m) => displayName(m.data())),
-    });
+    if (ids && !ids.includes(d.id)) continue;
+    out.push(await summarize({ id: d.id, ...d.data() }, now, []));
   }
   return out.sort((a, b) => a.name.localeCompare(b.name));
 };
@@ -313,12 +427,34 @@ const listPublicResidencies = async ({ now = new Date() } = {}) => {
 };
 
 // ----------------------------------------------------------- people + lists
-const getResidencyMembers = async (uid, { residencyId }) => {
+const getResidencyMembers = async (uid, { residencyId, now = new Date() }) => {
   const { manage } = await viewerFor(uid, residencyId);
   const snap = await db.collection('users').where('residencyId', '==', residencyId).get();
+  const ids = snap.docs.map((d) => d.id);
+  // Activity (classes attended, japa) is for the people who run the residency: its guides and the admin.
+  const activity = {};
+  if (manage && ids.length) {
+    const since = new Date(now.getTime() - COUNT_WINDOW_DAYS * 24 * 3600 * 1000).toISOString();
+    const att = await db.collection('class_attendance').where('userId', 'in', ids.slice(0, 200)).where('markedAt', '>=', since).get();
+    const cutoff = addDays(partsOf(now, 'Asia/Kolkata').date, -56);
+    for (const d of att.docs) {
+      const r = d.data();
+      const m = /_(\d{4}-\d{2}-\d{2})_/.exec(r.sessionId || '');
+      if (!m) continue;
+      const a = activity[r.userId] || (activity[r.userId] = { lastClass: '', classes8w: 0 });
+      if (m[1] > a.lastClass) a.lastClass = m[1];
+      if (m[1] >= cutoff) a.classes8w += 1;
+    }
+  }
   return snap.docs.map((d) => {
     const u = d.data();
-    return { id: d.id, name: displayName(u), ...(manage ? { phone: u.phone || '' } : {}), manages: u.residencyManage === true };
+    return {
+      id: d.id, name: displayName(u), ...(manage ? { phone: u.phone || '' } : {}), manages: u.residencyManage === true,
+      ...(manage ? {
+        guideName: u.guideName || '', streak: Number(u.streak) || 0, lastSadhanaDate: u.lastSadhanaDate || '',
+        lastClass: (activity[d.id] || {}).lastClass || '', classes8w: (activity[d.id] || {}).classes8w || 0,
+      } : {}),
+    };
   }).sort((a, b) => a.name.localeCompare(b.name));
 };
 
@@ -465,6 +601,70 @@ const deleteClassRule = async (uid, { residencyId, id }) => {
 };
 
 /**
+ * One FOLK member, end to end, for the people who look after them: profile, family, japa, classes, events, yatras and
+ * the guide's follow-up notes. An admin sees any member; a devotee (guide) sees their own members and the members of
+ * the residencies they run. Nobody else, and a member sees their own page through the normal app.
+ */
+const getMemberProfile = async (uid, { memberId, now = new Date() }) => {
+  if (typeof memberId !== 'string' || !memberId || memberId.includes('/')) throw new HttpsError('invalid-argument', 'Missing member');
+  const who = await loadViewer(uid);
+  if (!who || (who.role !== 'admin' && who.role !== 'folks_head')) throw new HttpsError('permission-denied', 'Only an admin or a devotee can open a member profile');
+  const snap = await db.collection('users').doc(memberId).get();
+  if (!snap.exists) throw new HttpsError('not-found', 'Member not found');
+  const u = snap.data();
+  const mine = u.guideId === uid || (!!u.residencyId && residencyIdsOf(who).includes(u.residencyId));
+  if (who.role !== 'admin' && !mine) throw new HttpsError('permission-denied', 'This member is not in your residencies or under your guidance');
+
+  const str = (v, n = 200) => (typeof v === 'string' ? v.slice(0, n) : '');
+  const iso = (v) => { const d = v && typeof v.toDate === 'function' ? v.toDate() : v ? new Date(v) : null; return d && !Number.isNaN(d.getTime()) ? d.toISOString() : null; };
+  const [logsSnap, classSnap, eventSnap, tripSnap, followSnap, resSnap] = await Promise.all([
+    db.collection('sadhana_logs').where('userId', '==', memberId).get(),
+    db.collection('class_attendance').where('userId', '==', memberId).get(),
+    db.collection('attendance').where('userId', '==', memberId).get(),
+    db.collection('trip_registrations').where('userId', '==', memberId).get(),
+    db.collection('followups').where('memberId', '==', memberId).get(),
+    u.residencyId ? sessions.loadResidency(u.residencyId) : Promise.resolve(null),
+  ]);
+
+  const logs = logsSnap.docs.map((d) => d.data()).filter((l) => l.date)
+    .sort((a, b) => String(b.date).localeCompare(String(a.date))).slice(0, 30)
+    .map((l) => ({ date: String(l.date).slice(0, 10), rounds: Number(l.roundsCompleted) || 0, target: Number(l.target) || 0, completed: l.completed === true }));
+
+  const cutoff = addDays(partsOf(now, 'Asia/Kolkata').date, -56);
+  const classRows = classSnap.docs.map((d) => d.data()).map((r) => ({ r, date: (/_(\d{4}-\d{2}-\d{2})_/.exec(r.sessionId || '') || [])[1] || '' })).filter((x) => x.date)
+    .sort((a, b) => b.date.localeCompare(a.date));
+  const resNames = new Map();
+  for (const id of new Set(classRows.slice(0, 10).map((x) => x.r.residencyId).filter(Boolean))) { const r = await sessions.loadResidency(id); if (r) resNames.set(id, r.name); }
+
+  const eventDocs = eventSnap.docs.map((d) => d.data()).sort((a, b) => String(iso(b.createdAt || b.timestamp) || '').localeCompare(String(iso(a.createdAt || a.timestamp) || ''))).slice(0, 10);
+  const eventTitles = new Map();
+  for (const id of new Set(eventDocs.map((e) => e.eventId).filter(Boolean))) { const e = await db.collection('events').doc(id).get(); if (e.exists) eventTitles.set(id, str(e.data().title, 120)); }
+
+  return {
+    member: {
+      id: memberId, name: displayName(u), photo: str(u.photo || u.photoURL || u.profileImage, 600), role: u.role || 'devotee',
+      email: str(u.email, 120), phone: str(u.phone, 20), gender: str(u.gender, 20), dob: str(u.dob, 12),
+      occupation: str(u.occupation, 80), qualification: str(u.qualification, 80), college: str(u.college, 120), studyYear: str(u.studyYear, 30),
+      city: str(u.city, 60), state: str(u.state, 60), country: str(u.country, 60), center: str(u.center, 80), address: str(u.address, 200),
+      fatherName: str(u.fatherName, 80), fatherPhone: str(u.fatherPhone, 20), spouseId: str(u.spouseId, 60),
+      level: str(u.level, 30), stage: str(u.stage, 20), guideId: u.guideId || null, guideName: str(u.guideName, 80), guidePhone: str(u.guidePhone, 20),
+      residency: resSnap ? { id: resSnap.id, name: resSnap.name } : null, joinedAt: iso(u.createdAt),
+    },
+    japa: { streak: Number(u.streak) || 0, longestStreak: Number(u.longestStreak) || 0, score: Number(u.score) || 0, target: Number(u.sadhanaTarget) || 16, lastDate: str(u.lastSadhanaDate, 12), logs },
+    classes: {
+      last8Weeks: classRows.filter((x) => x.date >= cutoff).length, total: classRows.length, lastDate: classRows[0] ? classRows[0].date : '',
+      recent: classRows.slice(0, 10).map((x) => ({ date: x.date, residency: resNames.get(x.r.residencyId) || '', visitor: x.r.isVisitor === true })),
+    },
+    events: { total: eventSnap.size, recent: eventDocs.map((e) => ({ title: eventTitles.get(e.eventId) || 'Event', at: iso(e.createdAt || e.timestamp) })) },
+    yatras: tripSnap.docs.map((d) => d.data()).sort((a, b) => String(iso(b.createdAt) || '').localeCompare(String(iso(a.createdAt) || ''))).slice(0, 8)
+      .map((t) => ({ title: str(t.tripTitle, 120), status: t.status || '', seats: Number(t.seats) || 1, amountDue: Number(t.amountDue) || 0, mode: t.paymentMode || '' })),
+    followUps: followSnap.docs.map((d) => d.data()).sort((a, b) => String(iso(b.createdAt) || '').localeCompare(String(iso(a.createdAt) || ''))).slice(0, 6)
+      .map((f) => ({ note: str(f.note, 400), channel: str(f.channel, 20), guideName: str(f.guideName, 80), at: iso(f.createdAt) })),
+    nextFollowUpDate: str(u.nextFollowUpDate, 12),
+  };
+};
+
+/**
  * FOLK class attendance of a FOLK guide's members, for the "My members" care page: for each member, their most
  * recent FOLK class and how many classes they came to in the last 8 weeks. A guide sees only the people they guide;
  * an admin may look at any guide.
@@ -493,7 +693,7 @@ const getMembersClassActivity = async (uid, { guideId, now = new Date() } = {}) 
 };
 
 module.exports = {
-  getMembersClassActivity, listPublicResidencies, saveResidency, assignResidency, listResidencies, getResidencyOverview, getResidencyMembers, getClassAttendance,
+  getMembersClassActivity, getMemberProfile, getEventAttendance, listPublicResidencies, saveResidency, assignResidency, setResidencyGuides, setGuideResidencies, listGuides, listMyResidencies, listResidencies, getResidencyOverview, getResidencyMembers, getClassAttendance,
   markClassAttendanceManual, removeClassAttendance, ensureClassSession, saveClassRule, deleteClassRule,
   rotateResidencySlug, exportClassAttendance,
 };

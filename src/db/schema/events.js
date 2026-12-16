@@ -12,7 +12,7 @@ module.exports = {
     t.ts('dateISO'),
     t.text('time', { name: 'time_label' }),
     t.text('location'), t.text('description'), t.text('img'),
-    t.text('audience', { enum: ['all', 'mine', 'residents'] }),
+    t.text('audience', { enum: ['all', 'mine', 'residents', 'residency'] }),
     t.text('ownerId'), t.text('ownerName'), t.text('groupId'), t.text('createdBy'),
     t.ts('createdAt'), t.ts('updatedAt'),
     t.int('attendingCount', { min: 0 }), t.int('declinedCount', { min: 0 }),

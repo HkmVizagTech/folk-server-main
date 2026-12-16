@@ -34,9 +34,9 @@ after(async () => {
 const rejected = (c, id) => EXPECTED_REJECTS.some(([rc, rid]) => rc === c && rid === id);
 
 test('both migrations applied and recorded', async () => {
-  assert.deepEqual(result.applied.map((m) => m.version), ['001', '002', '003', '004', '005']);
+  assert.deepEqual(result.applied.map((m) => m.version), ['001', '002', '003', '004', '005', '006']);
   const { rows } = await pool.query('SELECT version, name, checksum, details FROM schema_migrations ORDER BY version');
-  assert.equal(rows.length, 5);
+  assert.equal(rows.length, 6);
   assert.ok(rows.every((r) => /^[0-9a-f]{64}$/.test(r.checksum)));
   const totals = rows[1].details.totals;
   assert.equal(totals.rejected, EXPECTED_REJECTS.length);
