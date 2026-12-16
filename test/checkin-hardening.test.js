@@ -22,7 +22,7 @@ const at = (t) => ({ now: ist(SUN, t) });
 const CENTRE = { lat: 17.7231, lng: 83.3012 };
 const NEAR = { lat: 17.7233, lng: 83.3013 };   // ~25 m
 const FAR = { lat: 17.7400, lng: 83.3300 };    // ~3.6 km
-const profile = { name: 'Ravi Kumar', gender: 'Male', city: 'Vizag', college: 'GITAM', studyYear: '2nd year' };
+const profile = { name: 'Ravi Kumar', city: 'Vizag', college: 'GITAM', studyYear: '2nd year' };
 let R; let slug;
 
 before(async () => {

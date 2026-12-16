@@ -40,7 +40,7 @@ const SEEDS = [
         originalPrice: 1300,
         advanceAmount: 0,
         capacity: 25,
-        eligibility: 'Boys only',
+        eligibility: '',
         status: 'upcoming',
         registrationOpen: true,
         onlinePaymentEnabled: true,

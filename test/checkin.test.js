@@ -28,7 +28,7 @@ const IST = 'Asia/Kolkata';
 const ist = (d, t) => zonedInstant(d, t, IST);
 const SUN = '2026-08-16';
 const DEV = 'devicedevicedevice1';
-const profile = { name: 'Ravi Kumar', gender: 'Male', city: 'Vizag', college: 'GITAM', studyYear: '2nd year', guideId: 'guide1' };
+const profile = { name: 'Ravi Kumar', city: 'Vizag', college: 'GITAM', studyYear: '2nd year', guideId: 'guide1' };
 
 before(async () => {
   dbh = await createDatabase();
@@ -134,10 +134,10 @@ test('a new member: number not known -> needs-profile, then the form creates the
 
   const r = await svc.submitCheckin({ slug: 'vzg-aaaaaa', phone, profile, deviceId: DEV }, {}, at(SUN, '17:41'));
   assert.equal(r.status, 'marked');
-  const u = (await pool.query("SELECT id, name, role, stage, phone, gender, city, college, study_year, guide_id, guide_name, guide_phone, center, residency_id FROM users WHERE phone_normalized = '919000011111'")).rows;
+  const u = (await pool.query("SELECT id, name, role, stage, phone, city, college, study_year, guide_id, guide_name, guide_phone, center, residency_id FROM users WHERE phone_normalized = '919000011111'")).rows;
   assert.equal(u.length, 1);
   assert.deepEqual({ ...u[0], id: undefined }, {
-    id: undefined, name: 'Ravi Kumar', role: 'devotee', stage: 'new', phone: '+919000011111', gender: 'Male', city: 'Vizag', college: 'GITAM',
+    id: undefined, name: 'Ravi Kumar', role: 'devotee', stage: 'new', phone: '+919000011111', city: 'Vizag', college: 'GITAM',
     study_year: '2nd year', guide_id: 'guide1', guide_name: 'Prabhu Das', guide_phone: '9876500001', center: 'Vizag Centre', residency_id: null,
   });
   assert.match(u[0].id, /^guest_[0-9a-f]{24}$/);
@@ -158,7 +158,6 @@ test('profile validation: nothing is created from a bad form, and a guide must b
   const phone = '9000033333';
   const bad = (patch, re) => assert.rejects(svc.submitCheckin({ slug: 'vzg-aaaaaa', phone, profile: { ...profile, ...patch } }, {}, at(SUN, '17:45')), re);
   await bad({ name: 'R' }, /name/);
-  await bad({ gender: 'x' }, /gender/);
   await bad({ city: '' }, /city/);
   await bad({ college: '' }, /college/);
   await bad({ studyYear: '9th' }, /year/);
