@@ -30,7 +30,6 @@ const isAlreadyExists = (e) => e && (e.code === 6 || e.code === 'already-exists'
 let secret = env.attendance.tokenSecret;
 if (!secret) secret = deviceToken.randomSecret();
 
-const GENDERS = ['Male', 'Female', 'Other'];
 const STUDY_YEARS = ['1st year', '2nd year', '3rd year', '4th year', '5th year', 'Postgraduate', 'Working', 'Other'];
 const DEVICE_ID_RE = /^[A-Za-z0-9_-]{16,64}$/;
 
@@ -132,8 +131,6 @@ const cleanProfile = async (p) => {
   const profile = p && typeof p === 'object' ? p : {};
   const name = str(profile.name, 80);
   if (name.length < 2) throw new HttpsError('invalid-argument', 'Please enter your name');
-  const gender = GENDERS.includes(profile.gender) ? profile.gender : '';
-  if (!gender) throw new HttpsError('invalid-argument', 'Please choose your gender');
   const city = str(profile.city, 60);
   if (!city) throw new HttpsError('invalid-argument', 'Please enter your city');
   const college = str(profile.college, 120);
@@ -147,14 +144,14 @@ const cleanProfile = async (p) => {
     if (!g || g.role !== 'folks_head') throw new HttpsError('invalid-argument', 'Please choose a guide from the list');
     guide = { guideId: g.id, guideName: displayName(g), guidePhone: str(g.phone, 20) };
   }
-  return { name, gender, city, college, studyYear, guide };
+  return { name, city, college, studyYear, guide };
 };
 
 const createGuest = async (phone, p, residency) => {
   const id = guestId(phone);
   const doc = {
     uid: id, name: p.name, phone: `+${phone}`, phoneNormalized: phone, role: 'devotee', stage: 'new',
-    gender: p.gender, city: p.city, college: p.college, studyYear: p.studyYear, center: residency.name || '',
+    city: p.city, college: p.college, studyYear: p.studyYear, center: residency.name || '',
     ...(p.guide || {}),
     metadata: { source: 'residency-qr', residencyId: residency.id },
     createdAt: ts(), updatedAt: ts(),

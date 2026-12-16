@@ -154,7 +154,7 @@ test('real scans feed the overview and the attendance list; visitors are tagged 
   const at = (t) => ({ now: ist(SUN, t) });
   await att.submitCheckin({ slug, phone: '9876511111' }, {}, at('17:50'));
   await att.submitCheckin({ slug, phone: '9876522222' }, {}, at('17:55')); // m2 lives at B: visitor
-  await att.submitCheckin({ slug, phone: '9111100000', profile: { name: 'New Person', gender: 'Female', city: 'Vizag', college: 'AU', studyYear: '1st year' } }, {}, at('18:00'));
+  await att.submitCheckin({ slug, phone: '9111100000', profile: { name: 'New Person', city: 'Vizag', college: 'AU', studyYear: '1st year' } }, {}, at('18:00'));
   const svc = require('../src/services/residency.service');
   const ov = await svc.getResidencyOverview('m1', { residencyId: A, now: ist('2026-08-17', '09:00') });
   assert.equal(ov.recent.length, 1);

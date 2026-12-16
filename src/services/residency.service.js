@@ -664,7 +664,7 @@ const getMemberProfile = async (uid, { memberId, now = new Date() }) => {
   return {
     member: {
       id: memberId, name: displayName(u), photo: str(u.photo || u.photoURL || u.profileImage, 600), role: u.role || 'devotee',
-      email: str(u.email, 120), phone: str(u.phone, 20), gender: str(u.gender, 20), dob: str(u.dob, 12),
+      email: str(u.email, 120), phone: str(u.phone, 20), dob: str(u.dob, 12),
       occupation: str(u.occupation, 80), qualification: str(u.qualification, 80), college: str(u.college, 120), studyYear: str(u.studyYear, 30),
       city: str(u.city, 60), state: str(u.state, 60), country: str(u.country, 60), center: str(u.center, 80), address: str(u.address, 200),
       fatherName: str(u.fatherName, 80), fatherPhone: str(u.fatherPhone, 20), spouseId: str(u.spouseId, 60),
