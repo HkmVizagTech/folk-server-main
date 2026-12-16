@@ -29,8 +29,8 @@ const PG_TYPE = {
   ts: 'timestamp with time zone', date: 'date', textArray: 'ARRAY', jsonb: 'jsonb',
 };
 
-test('registry: 23 typed collections, every table has the bookkeeping columns', async () => {
-  assert.equal(listSchemas().length, 23);
+test('registry: 26 typed collections, every table has the bookkeeping columns', async () => {
+  assert.equal(listSchemas().length, 26);
   for (const s of listSchemas()) {
     const cols = await sql("SELECT column_name, data_type, is_nullable, numeric_precision, numeric_scale FROM information_schema.columns WHERE table_schema = 'public' AND table_name = $1", [s.table]);
     const byName = new Map(cols.map((c) => [c.column_name, c]));

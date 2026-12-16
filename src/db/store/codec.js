@@ -186,4 +186,4 @@ const getAdapter = (collection) => {
   return a;
 };
 
-module.exports = { coerce, getAdapter, CASTS, validDate, validTs };
+module.exports = { coerce, getAdapter, typedAdapter, CASTS, validDate, validTs };

@@ -84,6 +84,11 @@ const rollbackToGeneric = async (pool, { log = console } = {}) => {
     for (const c of legacyNames.filter((n) => typedCollections().includes(n))) {
       await renameObjects(client, c, `typed_backup_${c}`, '', 'typed_backup_');
     }
+    // Typed tables with no legacy counterpart (a collection that was empty at migration time, or a table added by a
+    // later migration such as residencies / class_sessions) are set aside too, so migrating again can create them.
+    for (const c of typedCollections().filter((n) => !legacyNames.includes(n))) {
+      if (await exists(client, c)) await renameObjects(client, c, `typed_backup_${c}`, '', 'typed_backup_');
+    }
     for (const c of legacyNames) await renameObjects(client, `legacy_${c}`, c, 'legacy_', '');
     for (const t of [GENERIC_TABLE, 'migration_rejects']) {
       if (await exists(client, t)) await renameObjects(client, t, `typed_backup_${t}`, '', 'typed_backup_');

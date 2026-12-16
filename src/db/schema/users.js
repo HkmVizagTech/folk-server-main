@@ -20,6 +20,9 @@ module.exports = {
     t.text('country'), t.text('center'), t.text('address'), t.text('fatherName'), t.text('fatherPhone'),
     t.text('spouseId'),
     t.text('level'),
+    // FOLK residency: the home residency an admin assigned, and whether this member may change its class schedule.
+    t.text('residencyId'), t.bool('residencyManage'),
+    t.text('college'), t.text('studyYear'),
     t.text('stage', { enum: ['new', 'regular', 'practising', 'committed', 'resident'] }),
     t.text('guideId'), t.text('guideName'), t.text('guidePhone'), t.text('assignedGroup'),
     t.date('nextFollowUpDate'), t.ts('lastFollowUpAt'), t.text('lastFollowUpNote'),
@@ -33,6 +36,7 @@ module.exports = {
     { columns: ['phone_normalized'] }, // OTP login lookup
     { columns: ['phone'] },
     { columns: ['guide_id'] },
+    { columns: ['residency_id'] },
     { columns: ['role'] },
     { columns: ['uid'] },
   ],

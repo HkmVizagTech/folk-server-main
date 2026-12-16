@@ -48,7 +48,7 @@ const parsePath = (path) => {
 
 const loadCtx = async (context) => {
   const uid = context.auth ? context.auth.uid : null;
-  if (!uid) return { uid: null, role: null, guideId: null, stage: null };
+  if (!uid) return { uid: null, role: null, guideId: null, stage: null, residencyId: null, residencyManage: false };
   const snap = await db.collection('users').doc(uid).get();
   const u = snap.exists ? snap.data() : null;
   // guideId and stage decide which guide's events and which residency events
@@ -58,6 +58,9 @@ const loadCtx = async (context) => {
     role: u ? (u.role || null) : null,
     guideId: u ? (u.guideId || null) : null,
     stage: u ? policies.stageOf(u) : null,
+    // The home residency an admin assigned (class data is scoped to it) and the right to change its schedule.
+    residencyId: u ? (u.residencyId || null) : null,
+    residencyManage: !!(u && u.residencyManage === true),
   };
 };
 

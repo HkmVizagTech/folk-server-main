@@ -86,6 +86,12 @@ const env = {
     accommodationTemplateId: str('GUPSHUP_TEMPLATE_ACCOMMODATION_ID', 'accommodation_status_updated'),
   },
 
+  // Class attendance QR: signs the "remember this phone" token. Unset = a random secret per process (tokens then
+  // stop working after a restart and members type their phone number once more), so set it in production.
+  attendance: {
+    tokenSecret: str('ATTENDANCE_TOKEN_SECRET'),
+  },
+
   // Cloudflare R2. Values are kept raw: "missing" checks differ (whitespace-only
   // counts as missing for /uploadConfig), see upload.service.
   r2: {
@@ -101,6 +107,9 @@ const warnings = [];
 if (!port) warnings.push(`PORT "${raw.PORT}" is not a valid port; using 8080.`);
 if (allowedOrigins.length === 0) {
   warnings.push('ALLOWED_ORIGINS is not set; the API accepts browser requests from any origin.');
+}
+if (!env.attendance.tokenSecret) {
+  warnings.push('ATTENDANCE_TOKEN_SECRET is not set; the check-in "remember this phone" tokens will not survive a restart.');
 }
 env.warnings = warnings;
 
