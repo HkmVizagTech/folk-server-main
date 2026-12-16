@@ -26,11 +26,29 @@ const toPaise = (inr) => Math.round(inr * 100);
 const expectedPaiseOf = (payment) =>
   (Number.isFinite(payment.amountPaise) ? payment.amountPaise : toPaise(Number(payment.amount) || 0));
 
+/**
+ * What to charge next on a trip registration. The admin sets a fee and a reservation amount
+ * (advance, per person); a traveller reserves with that, then pays the balance later, online
+ * or in cash. `paid` is everything already received (verified online + cash staff recorded).
+ *   - nothing paid yet        -> the reservation amount (the whole fee when no reservation is set)
+ *   - reservation paid        -> the whole remaining balance
+ *   - `full: true` any time   -> the whole remaining balance
+ * Pure, so it is unit-tested.
+ */
+const nextTripCharge = ({ price, advance, seats, paid = 0, full = false }) => {
+  const total = price * seats;
+  const reservation = advance > 0 ? Math.min(advance * seats, total) : total;
+  const due = Math.max(0, total - paid);
+  if (!(due > 0)) return { amount: 0, kind: 'none', total, due: 0, paid };
+  if (full || paid >= reservation) return { amount: due, kind: paid > 0 ? 'balance' : 'full', total, due, paid };
+  return { amount: reservation - paid, kind: reservation >= total ? 'full' : 'reservation', total, due, paid };
+};
+
 // Work out what a trip registration owes online RIGHT NOW, from the trip's
 // own price - never from a number the browser sent. Mirrors TripDetail.jsx:
 //   total  = price x seats
 //   payNow = advance x seats (capped at total) when an advance is set, else total
-const computeTripAmount = async (uid, tripRegistrationId) => {
+const computeTripAmount = async (uid, tripRegistrationId, full = false) => {
   if (typeof tripRegistrationId !== 'string' || !tripRegistrationId.trim() || tripRegistrationId.includes('/')) {
     throw new Error('Invalid trip registration.');
   }
@@ -44,17 +62,23 @@ const computeTripAmount = async (uid, tripRegistrationId) => {
   if (String(reg.status || '').toLowerCase() === 'cancelled') {
     throw new Error('This registration was cancelled. Please register again.');
   }
-  if (reg.cashCollected === true) {
-    throw new Error('The yatra team has already recorded a cash payment for this registration.');
-  }
 
-  // The previous-payment lookup and the trip lookup are independent reads.
-  const [prev, tripSnap] = await Promise.all([
-    reg.paymentOrderId ? db.collection('payments').doc(String(reg.paymentOrderId)).get() : null,
+  // Money already received: every verified online payment for this registration, plus the cash
+  // staff recorded (an old cash record without an amount means the whole fee was taken).
+  const [paidSnap, tripSnap] = await Promise.all([
+    db.collection('payments').where('tripRegistrationId', '==', regRef.id).get(),
     reg.tripId ? db.collection('trips').doc(String(reg.tripId)).get() : null,
   ]);
-  if (prev && prev.exists && prev.data().status === 'completed' && prev.data().verified === true) {
-    throw new Error('This registration is already paid.');
+  const seen = new Set();
+  let online = 0;
+  paidSnap.forEach((d) => {
+    const p = d.data();
+    if (p.status === 'completed' && p.verified === true && !seen.has(d.id)) { seen.add(d.id); online += Number(p.amount) || 0; }
+  });
+  // Older orders were not tagged with the registration: the pointer on the registration still names them.
+  if (reg.paymentOrderId && !seen.has(String(reg.paymentOrderId))) {
+    const legacy = await db.collection('payments').doc(String(reg.paymentOrderId)).get();
+    if (legacy.exists && legacy.data().status === 'completed' && legacy.data().verified === true && !legacy.data().tripRegistrationId) online += Number(legacy.data().amount) || 0;
   }
   if (!tripSnap || !tripSnap.exists) throw new Error('This yatra no longer exists.');
   const trip = tripSnap.data();
@@ -68,15 +92,16 @@ const computeTripAmount = async (uid, tripRegistrationId) => {
   }
   const price = Number(trip.price) || 0;
   const advance = Number(trip.advanceAmount) || 0;
-  const total = price * seats;
-  const payNow = advance > 0 ? Math.min(advance * seats, total || advance * seats) : total;
+  const cash = reg.cashCollected === true ? (Number(reg.cashAmount) > 0 ? Number(reg.cashAmount) : price * seats) : 0;
+  const charge = nextTripCharge({ price, advance, seats, paid: online + cash, full });
+  const payNow = charge.amount;
   if (!Number.isFinite(payNow) || payNow <= 0) {
-    throw new Error('There is nothing to pay online for this yatra.');
+    throw new Error(charge.total > 0 ? 'This registration is already paid in full.' : 'There is nothing to pay online for this yatra.');
   }
   if (payNow > MAX_TRIP_ORDER_INR) {
     throw new Error('This amount is too large to pay online. Please contact the yatra team.');
   }
-  return { amount: payNow, regRef, tripId: String(reg.tripId) };
+  return { amount: payNow, kind: charge.kind, regRef, tripId: String(reg.tripId), title: String(trip.title || '').slice(0, 120), seats };
 };
 
 // A paid trip booking confirms the seat straight away (staff can still
@@ -99,7 +124,7 @@ const createOrder = async (uid, data) => {
   let trip = null;
   if (data.tripRegistrationId !== undefined && data.tripRegistrationId !== null) {
     // Trip seat: the server sets the price. Any `amount` the client sent is ignored.
-    trip = await computeTripAmount(uid, data.tripRegistrationId);
+    trip = await computeTripAmount(uid, data.tripRegistrationId, data.full === true);
     amount = trip.amount;
   } else {
     amount = data.amount;
@@ -118,7 +143,7 @@ const createOrder = async (uid, data) => {
       receipt: `rcpt_${uid.slice(0, 12)}_${Date.now()}`,
       notes: {
         userId: uid,
-        ...(trip ? { tripId: trip.tripId, tripRegistrationId: trip.regRef.id } : {}),
+        ...(trip ? { tripId: trip.tripId, tripRegistrationId: trip.regRef.id, tripTitle: trip.title, seats: String(trip.seats), kind: trip.kind } : {}),
       },
     });
 
@@ -129,7 +154,7 @@ const createOrder = async (uid, data) => {
       amountPaise,
       currency: 'INR',
       eventId: eventId || (trip ? trip.tripId : null),
-      ...(trip ? { purpose: 'trip', tripId: trip.tripId, tripRegistrationId: trip.regRef.id } : { purpose: 'donation' }),
+      ...(trip ? { purpose: 'trip', kind: trip.kind, tripId: trip.tripId, tripRegistrationId: trip.regRef.id } : { purpose: 'donation' }),
       status: 'pending',
       verified: false,
       createdAt: ts(),
@@ -206,4 +231,4 @@ const verifyPayment = async (uid, { orderId, paymentId, signature }) => {
   return { status: 'completed' };
 };
 
-module.exports = { createOrder, getPaymentConfig, verifyPayment, confirmTripSeat, expectedPaiseOf, ts };
+module.exports = { nextTripCharge, createOrder, getPaymentConfig, verifyPayment, confirmTripSeat, expectedPaiseOf, ts };

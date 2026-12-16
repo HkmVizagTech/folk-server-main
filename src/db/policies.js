@@ -31,7 +31,7 @@ const ADMIN_ONLY_USER_FIELDS = ['modules', 'residencyId', 'residencyManage'];
 // (it is also in STAFF_MANAGED_FIELDS so a member cannot touch it on their own profile).
 
 const TRIP_STAFF_FIELDS = ['status', 'staffNotes', 'updatedAt',
-  'cashCollected', 'cashAmount', 'cashCollectedAt', 'cashCollectedBy'];
+  'cashCollected', 'cashAmount', 'cashCollectedAt', 'cashCollectedBy', 'cashLog'];
 
 // What a devotee may fill in about their own booking after it is made.
 // Booking is kept short so a seat can be taken in seconds; these are the
@@ -234,7 +234,7 @@ const validWeeklyProgram = (d) => {
  * `programs` and `gallery` hold a list of cards; `residency` holds the page's wording and photo.
  * Every string is length-capped and every picture must be an http(s) URL or a site path.
  */
-const SITE_SECTIONS = ['programs', 'gallery', 'residency'];
+const SITE_SECTIONS = ['programs', 'gallery', 'residency', 'yatras'];
 const validSiteContent = (id, d) => {
   if (!SITE_SECTIONS.includes(id) || !d || typeof d !== 'object') return false;
   const text = (v, max) => v === undefined || v === null || v === '' || (typeof v === 'string' && v.length <= max);
@@ -247,6 +247,12 @@ const validSiteContent = (id, d) => {
     return text(d.eyebrow, 40) && text(d.headline, 100) && text(d.accent, 100) && text(d.body, 400)
       && text(d.cardTitle, 120) && text(d.cardBody, 400) && text(d.ctaLabel, 40) && image(d.photo)
       && (d.cards === undefined || list(d.cards, 8));
+  }
+  if (id === 'yatras') {
+    // Yatras page wording: upcoming heading, the "how it works" steps, past journeys heading, group-yatra card.
+    return list(d.items, 8) && text(d.headline, 100) && text(d.accent, 100) && text(d.body, 400)
+      && text(d.stepsTitle, 100) && text(d.pastTitle, 100) && text(d.pastBody, 400)
+      && text(d.ctaTitle, 120) && text(d.ctaBody, 400) && text(d.ctaLabel, 40);
   }
   return list(d.items, 30) && text(d.headline, 100) && text(d.accent, 100) && text(d.body, 400);
 };
