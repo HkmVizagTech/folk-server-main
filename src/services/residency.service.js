@@ -328,8 +328,8 @@ const getResidencyOverview = async (uid, { residencyId, now = new Date() }) => {
       headId: residency.headId || null,
       geoMode: residency.geoMode || 'off', requireOtp: residency.requireOtp === true,
       ...(manage && residency.geo ? { geo: residency.geo } : {}),
-      // The QR address is not a secret, but only people who run the residency need it.
-      ...(manage ? { slug: residency.slug } : {}),
+      // Members of the residency (anyone who passed viewerFor) see its QR too; they are the ones who scan it.
+      slug: residency.slug,
     },
     canManage: manage,
     isAdmin: who.role === 'admin',

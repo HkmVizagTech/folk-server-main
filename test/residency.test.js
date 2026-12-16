@@ -109,7 +109,7 @@ test('overview is scoped: members see their residency, managers also see the QR 
   assert.equal(asManager.upcoming.filter((c) => c.status === 'scheduled').length, 9, 'a Sunday class for each of the next 9 Sundays in 56 days');
   const asMember = await svc.getResidencyOverview('m3', { residencyId: A, now });
   assert.equal(asMember.canManage, false);
-  assert.equal(asMember.residency.slug, undefined);
+  assert.equal(asMember.residency.slug, asManager.residency.slug);
   await assert.rejects(svc.getResidencyOverview('m2', { residencyId: A, now }), { code: 'permission-denied' });
   await assert.rejects(svc.getResidencyOverview('lone', { residencyId: A, now }), { code: 'permission-denied' });
   assert.equal((await svc.getResidencyOverview('adm', { residencyId: B, now })).canManage, true);
