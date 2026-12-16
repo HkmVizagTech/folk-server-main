@@ -79,6 +79,16 @@ test('only an admin assigns members; assignment and the manage switch land on th
   assert.deepEqual(u, [{ id: 'm1', residency_id: A, residency_manage: true }, { id: 'm2', residency_id: B, residency_manage: null }, { id: 'm3', residency_id: A, residency_manage: false }]);
 });
 
+test('a guide transfers their own FOLK member to any residency, but not other people\'s members or a role', async () => {
+  await appDb.collection('users').doc('lone').update({ guideId: 'guide' });
+  assert.equal(ok(await call('assignResidency', { userIds: ['lone'], residencyId: B }, 'guide')).updated, 1);
+  assert.equal((await pool.query("SELECT residency_id FROM users WHERE id = 'lone'")).rows[0].residency_id, B);
+  fails(await call('assignResidency', { userIds: ['m2'], residencyId: A }, 'guide'), 'permission-denied');
+  const opts = ok(await call('listResidencyOptions', {}, 'guide'));
+  assert.ok(opts.length >= 2 && opts.every((o) => o.id && o.name));
+  fails(await call('listResidencyOptions', {}, 'm1'), 'permission-denied');
+});
+
 test('a preacher with the right sets the weekly class; others cannot', async () => {
   const rule = { residencyId: A, title: 'Sunday class', day: 0, time: '17:30', endTime: '19:30' };
   fails(await call('saveClassRule', rule, 'm3'), 'permission-denied');
