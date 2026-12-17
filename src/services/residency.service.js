@@ -332,7 +332,7 @@ const getResidencyOverview = async (uid, { residencyId, now = new Date() }) => {
       id: residency.id, name: residency.name, address: residency.address || '', mapUrl: residency.mapUrl || '', timezone: tz,
       rentFrom: residency.rentFrom ?? null, sharing: residency.sharing || '', forWhom: residency.forWhom || '', contactPhone: residency.contactPhone || '', amenities: Array.isArray(residency.amenities) ? residency.amenities : [],
       coverImage: residency.coverImage || '', about: residency.about || '', gallery: Array.isArray(residency.gallery) ? residency.gallery : [],
-      active: residency.active !== false, attendancePaused: residency.attendancePaused === true, paused: residency.active === false || residency.attendancePaused === true, checkinOpensMin: residency.checkinOpensMin ?? null, checkinClosesMin: residency.checkinClosesMin ?? null,
+      active: residency.active !== false, attendancePaused: residency.attendancePaused === true, joinOpen: residency.joinOpen !== false, paused: residency.active === false || residency.attendancePaused === true, checkinOpensMin: residency.checkinOpensMin ?? null, checkinClosesMin: residency.checkinClosesMin ?? null,
       headId: residency.headId || null,
       geoMode: residency.geoMode || 'off', requireOtp: residency.requireOtp === true,
       ...(manage && residency.geo ? { geo: residency.geo } : {}),
@@ -398,6 +398,18 @@ const setAttendancePaused = async (uid, { residencyId, paused }) => {
   return { success: true, paused: paused === true };
 };
 
+/**
+ * Full / not full. When a residency is full its guide (or the admin) hides the rent and the join button from the website
+ * and the Stay page; turning it back on shows them again. Classes, attendance and the people already living there carry on.
+ */
+const setJoinOpen = async (uid, { residencyId, open }) => {
+  const { manage } = await viewerFor(uid, residencyId);
+  if (!manage) throw new HttpsError('permission-denied', 'You cannot change this residency');
+  await needResidency(residencyId);
+  await db.collection('residencies').doc(residencyId).update({ joinOpen: open !== false, updatedAt: ts() });
+  return { success: true, joinOpen: open !== false };
+};
+
 /** Every residency by name, so a guide can hand a member over to one they do not run. Names only. */
 const listResidencyOptions = async (uid) => {
   const who = await loadViewer(uid);
@@ -442,7 +454,8 @@ const listPublicResidencies = async ({ now = new Date() } = {}) => {
     const mapUrl = typeof r.mapUrl === 'string' && /^https?:\/\//i.test(r.mapUrl) ? r.mapUrl : '';
     out.push({
       id: r.id, name: text(r.name, 120), address: text(r.address, 300), mapUrl, timezone: tz,
-      rentFrom: Number.isFinite(r.rentFrom) ? r.rentFrom : null,
+      // A full residency hides its rent and the join button (its guide or the admin decides); the rest of the page stays.
+      joinOpen: r.joinOpen !== false, rentFrom: r.joinOpen !== false && Number.isFinite(r.rentFrom) ? r.rentFrom : null,
       sharing: text(r.sharing, 80), forWhom: text(r.forWhom, 80), contactPhone: text(r.contactPhone, 20),
       amenities: (Array.isArray(r.amenities) ? r.amenities : []).filter((a) => typeof a === 'string').map((a) => text(a, 40)).filter(Boolean).slice(0, 20),
       about: typeof r.about === 'string' ? r.about.slice(0, 800) : '',
@@ -728,7 +741,7 @@ const getMembersClassActivity = async (uid, { guideId, now = new Date() } = {}) 
 };
 
 module.exports = {
-  getMembersClassActivity, getMemberProfile, getEventAttendance, listPublicResidencies, saveResidency, assignResidency, setResidencyGuides, setGuideResidencies, listGuides, listMyResidencies, listResidencyOptions, setAttendancePaused, listResidencies, getResidencyOverview, getResidencyMembers, getClassAttendance,
+  getMembersClassActivity, getMemberProfile, getEventAttendance, listPublicResidencies, saveResidency, assignResidency, setResidencyGuides, setGuideResidencies, listGuides, listMyResidencies, listResidencyOptions, setAttendancePaused, setJoinOpen, listResidencies, getResidencyOverview, getResidencyMembers, getClassAttendance,
   markClassAttendanceManual, removeClassAttendance, ensureClassSession, saveClassRule, deleteClassRule,
   rotateResidencySlug, exportClassAttendance,
 };
