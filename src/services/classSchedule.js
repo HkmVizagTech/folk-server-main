@@ -13,7 +13,8 @@
 
 const DEFAULT_TZ = 'Asia/Kolkata';
 const DEFAULT_OPENS_MIN = 60;   // check-in opens this long before the class starts
-const DEFAULT_CLOSES_MIN = 120; // and closes this long after it starts
+// Check-in closes when the class ENDS, if an end time was given; with no end time it stays open until 1:00 AM the next
+// morning. A residency can still fix its own closing time (minutes after the start).
 const LOOKAHEAD_DAYS = 60;
 const MIN = 60 * 1000;
 const DAY_MS = 24 * 60 * MIN;
@@ -129,8 +130,10 @@ const classesOn = (date, { rules, sessions, residencyId, tz, history = false }) 
 
 const windowOf = (cls, residency) => {
   const opens = Number.isInteger(residency.checkinOpensMin) ? residency.checkinOpensMin : DEFAULT_OPENS_MIN;
-  const closes = Number.isInteger(residency.checkinClosesMin) ? residency.checkinClosesMin : DEFAULT_CLOSES_MIN;
-  return { opensAt: new Date(cls.startsAt.getTime() - opens * MIN), closesAt: new Date(cls.startsAt.getTime() + closes * MIN) };
+  const opensAt = new Date(cls.startsAt.getTime() - opens * MIN);
+  if (Number.isInteger(residency.checkinClosesMin)) return { opensAt, closesAt: new Date(cls.startsAt.getTime() + residency.checkinClosesMin * MIN) };
+  if (cls.endsAt) return { opensAt, closesAt: cls.endsAt };
+  return { opensAt, closesAt: zonedInstant(addDays(cls.date, 1), '01:00', safeTz(residency.timezone)) };
 };
 
 const brief = (cls, residency) => ({
@@ -195,6 +198,6 @@ const resolveCheckin = ({ residency, programs, sessions, now = new Date() }) => 
 };
 
 module.exports = {
-  STATES, DEFAULT_TZ, DEFAULT_OPENS_MIN, DEFAULT_CLOSES_MIN, DATE_RE, TIME_RE,
+  STATES, DEFAULT_TZ, DEFAULT_OPENS_MIN, DATE_RE, TIME_RE,
   resolveCheckin, classesOn, classRules, nextClassAfter, windowOf, partsOf, zonedInstant, addDays, weekdayOf, safeTz,
 };
