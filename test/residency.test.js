@@ -244,3 +244,19 @@ test('an admin who is also a FOLK guide (has a guide code) can run a residency a
   assert.equal((await svc.setGuideResidencies('adm', { userId: 'owner', residencyIds: [] })).count, 0);
   await assert.rejects(svc.setGuideResidencies('adm', { userId: 'plainadm', residencyIds: [A] }), /Only FOLK guides/);
 });
+
+test('the member profile gathers japa, classes, yatras, volunteer seva and stays; a guide sees only their own members', async () => {
+  const svc = require('../src/services/residency.service');
+  await appDb.collection('users').doc('pm1').set({ uid: 'pm1', name: 'Profile Member', role: 'devotee', guideId: 'pg1', streak: 3 });
+  await appDb.collection('users').doc('pg1').set({ uid: 'pg1', name: 'Guide One', role: 'folks_head' });
+  await appDb.collection('users').doc('pg2').set({ uid: 'pg2', name: 'Guide Two', role: 'folks_head' });
+  await appDb.collection('sadhana_logs').doc('pm1_2026-12-01').set({ userId: 'pm1', date: '2026-12-01', roundsCompleted: 16, target: 16, completed: true });
+  await appDb.collection('seva_registrations').doc('pm1_s1').set({ userId: 'pm1', sevaId: 's1', sevaTitle: 'Prasadam seva', status: 'registered' });
+  await appDb.collection('stays').doc('stay_pm1_x').set({ userId: 'pm1', residencyName: 'FOLK X', status: 'active', startDate: '2026-11-01', monthlyRent: 3000 });
+  const p = await svc.getMemberProfile('pg1', { memberId: 'pm1' });
+  assert.equal(p.japa.totalDays, 1); assert.equal(p.japa.totalRounds, 16);
+  assert.equal(p.sevas[0].title, 'Prasadam seva');
+  assert.equal(p.stays[0].monthlyRent, 3000);
+  await assert.rejects(svc.getMemberProfile('pg2', { memberId: 'pm1' }), /not in your/);
+  assert.equal((await svc.getMemberProfile('adm', { memberId: 'pm1' })).member.name, 'Profile Member');
+});

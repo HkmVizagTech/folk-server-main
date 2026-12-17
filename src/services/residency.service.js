@@ -680,24 +680,26 @@ const getMemberProfile = async (uid, { memberId, now = new Date() }) => {
 
   const str = (v, n = 200) => (typeof v === 'string' ? v.slice(0, n) : '');
   const iso = (v) => { const d = v && typeof v.toDate === 'function' ? v.toDate() : v ? new Date(v) : null; return d && !Number.isNaN(d.getTime()) ? d.toISOString() : null; };
-  const [logsSnap, classSnap, eventSnap, tripSnap, followSnap, resSnap] = await Promise.all([
+  const [logsSnap, classSnap, eventSnap, tripSnap, followSnap, resSnap, sevaSnap, staySnap] = await Promise.all([
     db.collection('sadhana_logs').where('userId', '==', memberId).get(),
     db.collection('class_attendance').where('userId', '==', memberId).get(),
     db.collection('attendance').where('userId', '==', memberId).get(),
     db.collection('trip_registrations').where('userId', '==', memberId).get(),
     db.collection('followups').where('memberId', '==', memberId).get(),
     u.residencyId ? sessions.loadResidency(u.residencyId) : Promise.resolve(null),
+    db.collection('seva_registrations').where('userId', '==', memberId).get(),
+    db.collection('stays').where('userId', '==', memberId).get(),
   ]);
 
   const logs = logsSnap.docs.map((d) => d.data()).filter((l) => l.date)
-    .sort((a, b) => String(b.date).localeCompare(String(a.date))).slice(0, 30)
+    .sort((a, b) => String(b.date).localeCompare(String(a.date))).slice(0, 45)
     .map((l) => ({ date: String(l.date).slice(0, 10), rounds: Number(l.roundsCompleted) || 0, target: Number(l.target) || 0, completed: l.completed === true }));
 
   const cutoff = addDays(partsOf(now, 'Asia/Kolkata').date, -56);
   const classRows = classSnap.docs.map((d) => d.data()).map((r) => ({ r, date: (/_(\d{4}-\d{2}-\d{2})_/.exec(r.sessionId || '') || [])[1] || '' })).filter((x) => x.date)
     .sort((a, b) => b.date.localeCompare(a.date));
   const resNames = new Map();
-  for (const id of new Set(classRows.slice(0, 10).map((x) => x.r.residencyId).filter(Boolean))) { const r = await sessions.loadResidency(id); if (r) resNames.set(id, r.name); }
+  for (const id of new Set(classRows.slice(0, 20).map((x) => x.r.residencyId).filter(Boolean))) { const r = await sessions.loadResidency(id); if (r) resNames.set(id, r.name); }
 
   const eventDocs = eventSnap.docs.map((d) => d.data()).sort((a, b) => String(iso(b.createdAt || b.timestamp) || '').localeCompare(String(iso(a.createdAt || a.timestamp) || ''))).slice(0, 10);
   const eventTitles = new Map();
@@ -713,17 +715,22 @@ const getMemberProfile = async (uid, { memberId, now = new Date() }) => {
       level: str(u.level, 30), stage: str(u.stage, 20), guideId: u.guideId || null, guideName: str(u.guideName, 80), guidePhone: str(u.guidePhone, 20),
       residency: resSnap ? { id: resSnap.id, name: resSnap.name } : null, joinedAt: iso(u.createdAt),
     },
-    japa: { streak: Number(u.streak) || 0, longestStreak: Number(u.longestStreak) || 0, score: Number(u.score) || 0, target: Number(u.sadhanaTarget) || 16, lastDate: str(u.lastSadhanaDate, 12), logs },
+    japa: { streak: Number(u.streak) || 0, longestStreak: Number(u.longestStreak) || 0, score: Number(u.score) || 0, target: Number(u.sadhanaTarget) || 16, lastDate: str(u.lastSadhanaDate, 12), logs,
+      totalDays: logsSnap.docs.filter((d) => d.data().date).length, totalRounds: logsSnap.docs.reduce((n, d) => n + (Number(d.data().roundsCompleted) || 0), 0) },
     classes: {
       last8Weeks: classRows.filter((x) => x.date >= cutoff).length, total: classRows.length, lastDate: classRows[0] ? classRows[0].date : '',
-      recent: classRows.slice(0, 10).map((x) => ({ date: x.date, residency: resNames.get(x.r.residencyId) || '', visitor: x.r.isVisitor === true })),
+      recent: classRows.slice(0, 20).map((x) => ({ date: x.date, residency: resNames.get(x.r.residencyId) || '', visitor: x.r.isVisitor === true })),
     },
     events: { total: eventSnap.size, recent: eventDocs.map((e) => ({ title: eventTitles.get(e.eventId) || 'Event', at: iso(e.createdAt || e.timestamp) })) },
-    yatras: tripSnap.docs.map((d) => d.data()).sort((a, b) => String(iso(b.createdAt) || '').localeCompare(String(iso(a.createdAt) || ''))).slice(0, 8)
+    yatras: tripSnap.docs.map((d) => d.data()).sort((a, b) => String(iso(b.createdAt) || '').localeCompare(String(iso(a.createdAt) || ''))).slice(0, 20)
       .map((t) => ({ title: str(t.tripTitle, 120), status: t.status || '', seats: Number(t.seats) || 1, amountDue: Number(t.amountDue) || 0, mode: t.paymentMode || '' })),
     followUps: followSnap.docs.map((d) => d.data()).sort((a, b) => String(iso(b.createdAt) || '').localeCompare(String(iso(a.createdAt) || ''))).slice(0, 6)
       .map((f) => ({ note: str(f.note, 400), channel: str(f.channel, 20), guideName: str(f.guideName, 80), at: iso(f.createdAt) })),
     nextFollowUpDate: str(u.nextFollowUpDate, 12),
+    sevas: sevaSnap.docs.map((d) => d.data()).sort((a, b) => String(iso(b.createdAt) || '').localeCompare(String(iso(a.createdAt) || ''))).slice(0, 20)
+      .map((v) => ({ title: str(v.sevaTitle, 120) || 'Volunteer seva', status: v.status || 'registered', at: iso(v.createdAt) })),
+    stays: staySnap.docs.map((d) => d.data()).sort((a, b) => String(b.startDate || '').localeCompare(String(a.startDate || ''))).slice(0, 10)
+      .map((st) => ({ residency: str(st.residencyName, 120), status: st.status || '', startDate: str(st.startDate, 12), endDate: str(st.endDate, 12), monthlyRent: Number(st.monthlyRent) || 0 })),
   };
 };
 
