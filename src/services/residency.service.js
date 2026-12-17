@@ -13,6 +13,7 @@
 const { db, admin } = require('../config/firebase');
 const { HttpsError } = require('../utils/errors');
 const { residencyIdsOf, canViewResidency, canManageResidency } = require('../db/policies');
+const { guideLabel } = require('../utils/guideLabel');
 const eventCheckin = require('./eventCheckin');
 const sessions = require('./classSession.service');
 const { classesOn, classRules, partsOf, addDays, safeTz, TIME_RE } = require('./classSchedule');
@@ -217,7 +218,7 @@ const listGuides = async (uid) => {
   await adminOnly(uid);
   const snap = await db.collection('users').where('role', '==', 'folks_head').get();
   return snap.docs.map((d) => ({
-    id: d.id, name: displayName(d.data()), phone: d.data().phone || '',
+    id: d.id, name: guideLabel(d.data()) || displayName(d.data()), code: d.data().guideCode || '', phone: d.data().phone || '',
     residencyIds: Array.isArray(d.data().managedResidencyIds) ? d.data().managedResidencyIds : [],
   })).sort((a, b) => a.name.localeCompare(b.name));
 };
