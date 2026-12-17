@@ -9,6 +9,7 @@ router.use(require('./data.routes'));
 router.use(require('./events.routes'));
 router.use(require('./checkin.routes'));
 router.use(require('./residency.routes'));
+router.use(require('./rent.routes'));
 router.use(require('./sadhana.routes'));
 router.use(require('./seva.routes'));
 router.use(require('./payments.routes'));

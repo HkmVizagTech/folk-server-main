@@ -27,6 +27,8 @@ router.post('/lookupAttendee', limits.checkinLookup, handleOnCall(checkin.lookup
 router.post('/sendCheckinOtp', limits.sendOtp, handleOnCall(checkin.sendCheckinOtp));
 router.post('/verifyCheckinOtp', limits.verifyOtp, handleOnCall(checkin.verifyCheckinOtp));
 router.post('/appCheckin', limits.checkinSubmit, requireAppKey, handleOnCall(checkin.submitAppCheckin));
+router.post('/appSyncEvent', limits.checkinSubmit, requireAppKey, handleOnCall(checkin.syncAppEvent));
+router.post('/appEventAttendance', limits.checkinSubmit, requireAppKey, handleOnCall(checkin.appEventAttendance));
 router.post('/submitCheckin', limits.checkinSubmit, handleOnCall(checkin.submitCheckin));
 
 module.exports = router;
