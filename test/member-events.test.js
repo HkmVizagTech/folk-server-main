@@ -53,6 +53,7 @@ before(async () => {
   await put('users', 'g2', { uid: 'g2', name: 'Gopesh Dasa', role: 'folks_head', phone: '9876500002' });
   await put('users', 'm1', { uid: 'm1', name: 'Ravi', role: 'devotee', phone: '9000011111', guideId: 'g1', residencyId: 'r1' });
   await put('users', 'm2', { uid: 'm2', name: 'Hari', role: 'devotee', phone: '9000022222', guideId: 'g1' });
+  await put('users', 'm5', { uid: 'm5', name: 'Resident', role: 'devotee', phone: '9000055555', guideId: 'g2', residencyId: 'r1' });
   await put('users', 'm3', { uid: 'm3', name: 'NoGuide', role: 'devotee', phone: '9000033333', residencyId: 'r1' });
   await put('users', 'm4', { uid: 'm4', name: 'Other', role: 'devotee', phone: '9000044444', guideId: 'g2' });
   for (const u of ['m1', 'm3', 'm4']) await put('class_attendance', `s0_${u}`, { sessionId: 's0', residencyId: 'r1', userId: u, name: u });
@@ -107,7 +108,7 @@ test('class reminders: a day before and an hour before, once, only to members wh
   assert.equal(sent.length, 0);
   await jobs.run(new Date('2026-12-17T06:45:00Z')); // Thu 12:15 IST: a day before Fri 12:00
   assert.equal(sent.length, 1);
-  assert.deepEqual(sent[0].phones, ['919000011111', '919000044444']); // scanned + has a guide (m3 has none; m2 never scanned)
+  assert.deepEqual(sent[0].phones, ['919000011111', '919000044444', '919000055555']); // scanned or lives there, and has a guide (m3 has none; m2 neither scanned nor lives there)
   assert.match(sent[0].title, /FOLK Jonnada: class tomorrow/);
   await jobs.run(new Date('2026-12-17T06:50:00Z'));
   assert.equal(sent.length, 1, 'not twice');

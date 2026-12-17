@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * Weekly class reminders, to members who have scanned that residency's or class room's class QR at least once and
+ * Weekly class reminders, to members who live in that residency or have scanned its class QR at least once, and
  * who are FOLK members with a guide: one the day before (24 hours ahead) and one an hour ahead. Each is sent once per
  * class and names the residency or class room. A cancelled class sends nothing.
  */
@@ -42,7 +42,7 @@ const run = async (now = new Date()) => {
           if ((await ref.get()).exists) continue;
           members = members || await me.loadMembers();
           const went = new Set((await db.collection('class_attendance').where('residencyId', '==', r.id).get()).docs.map((d) => d.data().userId));
-          const phones = members.filter((m) => went.has(m.id)).map((m) => me.phoneOf(m));
+          const phones = members.filter((m) => went.has(m.id) || m.residencyId === r.id).map((m) => me.phoneOf(m));
           const res = await push.pushToPhones(phones, { title: k.title(r.name), message: k.body(clock(c.startsAt, tz)), section: 'events' });
           if (res.ok && !res.skipped) {
             await ref.set({ residencyId: r.id, date: c.date, kind: k.id, recipients: phones.length, sentAt: admin.firestore.FieldValue.serverTimestamp() });
