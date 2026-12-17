@@ -28,6 +28,7 @@ router.post('/sendCheckinOtp', limits.sendOtp, handleOnCall(checkin.sendCheckinO
 router.post('/verifyCheckinOtp', limits.verifyOtp, handleOnCall(checkin.verifyCheckinOtp));
 router.post('/appCheckin', limits.checkinSubmit, requireAppKey, handleOnCall(checkin.submitAppCheckin));
 router.post('/appSyncEvent', limits.checkinSubmit, requireAppKey, handleOnCall(checkin.syncAppEvent));
+router.post('/appMemberEvents', limits.checkinSubmit, requireAppKey, handleOnCall(require('../controllers/memberEvents.controller').appMemberEvents));
 router.post('/appEventAttendance', limits.checkinSubmit, requireAppKey, handleOnCall(checkin.appEventAttendance));
 router.post('/submitCheckin', limits.checkinSubmit, handleOnCall(checkin.submitCheckin));
 

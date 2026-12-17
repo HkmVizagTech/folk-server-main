@@ -520,7 +520,9 @@ const getClassAttendance = async (uid, { sessionId }) => {
   const guides = new Map();
   await Promise.all([...new Set(rows.filter((r) => !r.guideName).map((r) => r.userId))].slice(0, 300).map(async (id) => {
     const u = await db.collection('users').doc(id).get();
-    const g = u.exists ? (u.data().guideName || u.data().spiritualGuideName || '') : '';
+    const d = u.exists ? u.data() : {};
+    let g = d.guideName || d.spiritualGuideName || '';
+    if (!g && d.guideId) { const gu = await db.collection('users').doc(d.guideId).get(); g = gu.exists ? guideLabel(gu.data()) : ''; }
     if (g) guides.set(id, g);
   }));
   // Mobile numbers only for the people who run this residency (admin or its guides), never for a resident looking in.
