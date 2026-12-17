@@ -81,6 +81,7 @@ const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 const signedIn = (ctx) => !!ctx.uid;
 // A member creating their own profile starts with an empty chanting record.
 const freshSadhanaSummary = (u) => ['streak', 'longestStreak', 'score'].every((k) => u[k] === undefined || u[k] === 0);
+const STAFF_ONLY_NOTICES = ['new_contact_message'];
 const isStaff = (ctx) => ctx.role === 'admin' || ctx.role === 'folks_head';
 const isSuperAdmin = (ctx) => ctx.role === 'admin';
 
@@ -211,7 +212,8 @@ const READ = {
   class_attendance: { list: signedIn, doc: (ctx, id, data) => ofMyResidency(ctx, data) },
   trips: { list: () => true, doc: () => true },
   // A notice with a residencyId (a residency's own event) reaches only that residency's people; the rest are for everyone.
-  notifications: { list: signedIn, doc: (ctx, id, data) => signedIn(ctx) && (!data || !data.residencyId || isSuperAdmin(ctx) || residencyIdsOf(ctx).includes(data.residencyId)) },
+  // Notices about a visitor's contact message are for FOLK guides and admins only: they carry the visitor's name and text.
+  notifications: { list: signedIn, doc: (ctx, id, data) => signedIn(ctx) && (!data || !STAFF_ONLY_NOTICES.includes(data.type) || isStaff(ctx)) && (!data || !data.residencyId || isSuperAdmin(ctx) || residencyIdsOf(ctx).includes(data.residencyId)) },
   sevas: { list: signedIn, doc: signedIn },
   courses: { list: signedIn, doc: signedIn },
   // A profile is readable by its owner and an admin. A devotee (guide) sees only the FOLK members they guide, or who live

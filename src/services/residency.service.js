@@ -163,6 +163,13 @@ const assignResidency = async (uid, { userIds, residencyId, manage }) => {
       patch.residencyManage = FV().delete();
     }
     await ref.update(patch);
+    // A rent stay belongs to the residency it was made for: moving the member (or taking them out) ends it, the bills stay.
+    const stays = await db.collection('stays').where('userId', '==', id).get();
+    for (const st of stays.docs) {
+      if (st.data().status === 'active' && st.data().residencyId !== (residencyId || '')) {
+        await st.ref.update({ status: 'ended', endDate: new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10), updatedAt: ts() });
+      }
+    }
     updated += 1;
   }
   if (!isAdmin && updated === 0) throw new HttpsError('permission-denied', 'These members are not under your care, so you cannot transfer them');

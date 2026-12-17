@@ -94,10 +94,12 @@ const ensureBills = async (stay, today) => {
   const last = monthOf(stay.endDate && stay.endDate < today ? stay.endDate : today);
   for (let i = 0; i < 240 && ym <= last; i += 1, ym = nextMonth(ym)) {
     const id = `${stay.id}_${ym}`;
+    // The first bill of a stay that began after its due day is due on the day they joined, not already overdue.
+    const due = dueDateOf(ym, stay.dueDay);
     try {
       await db.collection('rent_bills').doc(id).create({
         stayId: stay.id, userId: stay.userId, residencyId: stay.residencyId, name: stay.name, phone: stay.phone || '', month: ym,
-        amount: stay.monthlyRent, dueDate: dueDateOf(ym, stay.dueDay), payments: [], reminders: {}, createdAt: ts(),
+        amount: stay.monthlyRent, dueDate: ym === monthOf(stay.startDate) && due < stay.startDate ? stay.startDate : due, payments: [], reminders: {}, createdAt: ts(),
       });
     } catch (e) { if (!isAlreadyExists(e)) throw e; }
   }
@@ -180,6 +182,7 @@ const updateJoinRequest = async (uid, data) => {
   const r = s.data();
   if (!who || !STAFF.includes(who.role) || !(who.role === 'admin' || r.guideId === uid || canRun(who, r.residencyId))) throw new HttpsError('permission-denied', 'This request is not yours');
   if (!['contacted', 'declined'].includes(data.status)) throw new HttpsError('invalid-argument', 'Choose contacted or declined');
+  if (!REQUEST_OPEN.includes(r.status)) throw new HttpsError('failed-precondition', 'This request is already closed');
   await ref.update({ status: data.status, handledBy: uid, updatedAt: ts() });
   return { ok: true };
 };
@@ -337,7 +340,7 @@ const recordRentPayment = async (uid, data, { now = new Date() } = {}) => {
   const today = istDay(now);
   const before = billView(bill, today);
   const amount = money(data.amount, 'the amount', { min: 1 });
-  if (amount > before.balance) throw new HttpsError('invalid-argument', `Only ${before.balance} is left on this bill`);
+  if (amount > before.balance) throw new HttpsError('invalid-argument', `Only ₹${before.balance.toLocaleString('en-IN')} is left on this bill`);
   const mode = MODES.includes(data.mode) ? data.mode : 'cash';
   const date = /^\d{4}-\d{2}-\d{2}$/.test(data.date || '') && data.date <= today ? data.date : today;
   const payments = [...(bill.payments || []), { amount, mode, date, note: text(data.note, 120), by: uid, byName: nameOf(who), at: now.toISOString() }];
