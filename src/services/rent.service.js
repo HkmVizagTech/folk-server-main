@@ -122,7 +122,7 @@ const requestToJoin = async (uid, data, { now = new Date() } = {}) => {
   if (!who) throw new HttpsError('permission-denied', 'Please finish your profile first');
   if (STAFF.includes(who.role)) throw new HttpsError('failed-precondition', 'Guides and admins do not need to request a stay');
   const residency = await loadResidency(data && data.residencyId);
-  if (residency.active === false) throw new HttpsError('failed-precondition', 'This residency is not taking requests right now');
+  if (residency.active === false || residency.joinOpen === false) throw new HttpsError('failed-precondition', 'This residency is full right now. Please look at another residency or ask your guide.');
   // A resident may ask to move to another residency ("switch"); asking for the one they live in makes no sense.
   const living = await activeStayOf(uid);
   if (living && living.residencyId === residency.id) throw new HttpsError('failed-precondition', 'You already live in this residency');

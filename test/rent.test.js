@@ -179,3 +179,18 @@ test('moving a member with the residency picker ends their rent stay at the old 
   assert.equal((await appDb.collection('stays').doc('stay_m1_r1').get()).data().status, 'ended');
   await residency.assignResidency('adm', { userIds: ['m1'], residencyId: null });
 });
+
+test('a full residency hides its rent, refuses new requests, and can be opened again', async () => {
+  const rent = require('../src/services/rent.service');
+  const res = require('../src/services/residency.service');
+  await appDb.collection('residencies').doc('r2').update({ rentFrom: 3000 });
+  await assert.rejects(res.setJoinOpen('m2', { residencyId: 'r2', open: false }), /permission|not yours/i);
+  await res.setJoinOpen('g2', { residencyId: 'r2', open: false });
+  const hidden = (await res.listPublicResidencies()).find((r) => r.id === 'r2');
+  assert.equal(hidden.joinOpen, false); assert.equal(hidden.rentFrom, null);
+  await assert.rejects(rent.requestToJoin('m2', { residencyId: 'r2' }), /full right now/);
+  await res.setJoinOpen('adm', { residencyId: 'r2', open: true });
+  const shown = (await res.listPublicResidencies()).find((r) => r.id === 'r2');
+  assert.equal(shown.joinOpen, true); assert.equal(shown.rentFrom, 3000);
+  assert.equal((await rent.requestToJoin('m2', { residencyId: 'r2' })).status, 'new');
+});

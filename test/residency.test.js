@@ -138,7 +138,7 @@ test('the public website lists active residencies, with safe fields only and no 
   const pub = ok(await call('listPublicResidencies', {}));
   assert.ok(pub.length >= 2, 'every active residency is listed');
   for (const r of pub) {
-    assert.deepEqual(Object.keys(r).sort(), ['about', 'address', 'amenities', 'contactPhone', 'coverImage', 'forWhom', 'gallery', 'id', 'mapUrl', 'name', 'nextClass', 'rentFrom', 'sharing', 'timezone']);
+    assert.deepEqual(Object.keys(r).sort(), ['about', 'address', 'amenities', 'contactPhone', 'coverImage', 'forWhom', 'gallery', 'id', 'joinOpen', 'mapUrl', 'name', 'nextClass', 'rentFrom', 'sharing', 'timezone']);
   }
   assert.equal(JSON.stringify(pub).includes('vzg-'), false, 'the QR slug never leaves the server');
   const mvp = pub.find((r) => r.name === 'Vizag Centre (MVP)');

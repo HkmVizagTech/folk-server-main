@@ -81,7 +81,7 @@ const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 const signedIn = (ctx) => !!ctx.uid;
 // A member creating their own profile starts with an empty chanting record.
 const freshSadhanaSummary = (u) => ['streak', 'longestStreak', 'score'].every((k) => u[k] === undefined || u[k] === 0);
-const STAFF_ONLY_NOTICES = ['new_contact_message'];
+const STAFF_ONLY_NOTICES = ['new_contact_message', 'new_hostel_booking'];
 const isStaff = (ctx) => ctx.role === 'admin' || ctx.role === 'folks_head';
 const isSuperAdmin = (ctx) => ctx.role === 'admin';
 
@@ -338,7 +338,8 @@ const WRITE = {
 
   notifications: async (ctx, { type, after }) => {
     if (type !== 'create') return isSuperAdmin(ctx);
-    if (!isStaff(ctx)) return false;
+    // A member asking for a hostel bed tells the team: that one notice (staff-only to read, no residency) is theirs to make.
+    if (!isStaff(ctx)) return signedIn(ctx) && !!after && after.type === 'new_hostel_booking' && !after.residencyId && after.createdBy === ctx.uid;
     // Staff may only address a residency they belong to or run.
     return !after || !after.residencyId || isSuperAdmin(ctx) || residencyIdsOf(ctx).includes(after.residencyId);
   },
