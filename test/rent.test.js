@@ -72,6 +72,14 @@ test('a member asks to join; the right guides see it, others do not', async () =
   assert.equal(r.status, 'new'); assert.equal(r.contactPhone, '9876500001');
   assert.equal((await rent.requestToJoin('m1', { residencyId: 'r1' })).already, true);
   assert.equal((await rent.listJoinRequests('g1', {})).items.length, 1);   // runs r1
+  const notes = (await appDb.collection('notifications').get()).docs.map((d) => ({ id: d.id, ...d.data() })).filter((n) => n.type === 'new_join_request');
+  assert.equal(notes.length, 1);   // the repeat ask made no second notice
+  assert.equal(notes[0].link, 'residency:r1');
+  const { canRead } = require('../src/db/policies');
+  assert.equal(canRead({ uid: 'a', role: 'admin' }, 'notifications', 'x', notes[0]), true);
+  assert.equal(canRead({ uid: 'g1', role: 'folks_head', managedResidencyIds: ['r1'] }, 'notifications', 'x', notes[0]), true);
+  assert.equal(canRead({ uid: 'g3', role: 'folks_head', managedResidencyIds: ['r9'] }, 'notifications', 'x', notes[0]), false);
+  assert.equal(canRead({ uid: 'm1', role: 'devotee' }, 'notifications', 'x', notes[0]), false);
   assert.equal((await rent.listJoinRequests('g2', {})).items.length, 1);   // m1's own guide
   await assert.rejects(rent.listJoinRequests('m2', {}), /guide or an admin/);
   await assert.rejects(rent.requestToJoin('g1', { residencyId: 'r1' }), /do not need/);

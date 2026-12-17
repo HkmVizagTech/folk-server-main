@@ -81,7 +81,9 @@ const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 const signedIn = (ctx) => !!ctx.uid;
 // A member creating their own profile starts with an empty chanting record.
 const freshSadhanaSummary = (u) => ['streak', 'longestStreak', 'score'].every((k) => u[k] === undefined || u[k] === 0);
-const STAFF_ONLY_NOTICES = ['new_contact_message', 'new_hostel_booking'];
+const STAFF_ONLY_NOTICES = ['new_contact_message', 'new_hostel_booking', 'new_join_request'];
+// Website contact messages are read by the admin alone.
+const ADMIN_ONLY_NOTICES = ['new_contact_message'];
 const isStaff = (ctx) => ctx.role === 'admin' || ctx.role === 'folks_head';
 const isSuperAdmin = (ctx) => ctx.role === 'admin';
 
@@ -213,7 +215,9 @@ const READ = {
   trips: { list: () => true, doc: () => true },
   // A notice with a residencyId (a residency's own event) reaches only that residency's people; the rest are for everyone.
   // Notices about a visitor's contact message are for FOLK guides and admins only: they carry the visitor's name and text.
-  notifications: { list: signedIn, doc: (ctx, id, data) => signedIn(ctx) && (!data || !STAFF_ONLY_NOTICES.includes(data.type) || isStaff(ctx)) && (!data || !data.residencyId || isSuperAdmin(ctx) || residencyIdsOf(ctx).includes(data.residencyId)) },
+  notifications: { list: signedIn, doc: (ctx, id, data) => signedIn(ctx) && (!data || !STAFF_ONLY_NOTICES.includes(data.type) || isStaff(ctx)) && (!data || !ADMIN_ONLY_NOTICES.includes(data.type) || isSuperAdmin(ctx)) && (!data || !data.residencyId || isSuperAdmin(ctx) || residencyIdsOf(ctx).includes(data.residencyId))
+    // A request to join a residency is for the admin and the guides who run that residency only.
+    && (!data || data.type !== 'new_join_request' || isSuperAdmin(ctx) || residencyIdsOf(ctx).includes(data.joinResidencyId)) },
   sevas: { list: signedIn, doc: signedIn },
   courses: { list: signedIn, doc: signedIn },
   // A profile is readable by its owner and an admin. A devotee (guide) sees only the FOLK members they guide, or who live
@@ -234,7 +238,7 @@ const READ = {
   trip_registrations: { list: signedIn, doc: (ctx, id, data) => signedIn(ctx) && (!data || data.userId === ctx.uid || isSuperAdmin(ctx) || (isStaff(ctx) && !!data.guideId && data.guideId === ctx.uid)) },
   payments: { list: signedIn, doc: ownerOrStaff },
   followups: { list: isStaff, doc: isStaff },
-  contact_messages: { list: isStaff, doc: isStaff },
+  contact_messages: { list: isSuperAdmin, doc: isSuperAdmin },
   broadcasts: { list: isStaff, doc: isStaff },
   // otp_codes, event_secrets, system: server only.
 };
@@ -460,14 +464,14 @@ const WRITE = {
 
   enrollments: async (ctx, { type, id, after }) => {
     if (type === 'delete') return isSuperAdmin(ctx);
-    if (type === 'update') return isStaff(ctx);
+    if (type === 'update') return isSuperAdmin(ctx);
     return signedIn(ctx) && after.userId === ctx.uid && id === `${after.courseId}_${ctx.uid}`
       && after.status === 'enrolled' && after.sessionsAttended === 0;
   },
 
   contact_messages: async (ctx, { type, after }) => {
     if (type === 'delete') return isSuperAdmin(ctx);
-    if (type === 'update') return isStaff(ctx);
+    if (type === 'update') return isSuperAdmin(ctx);
     return signedIn(ctx) && after.userId === ctx.uid && after.status === 'new'
       && typeof after.message === 'string' && after.message.length <= 2000;
   },
