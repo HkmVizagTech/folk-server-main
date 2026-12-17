@@ -73,17 +73,20 @@ const saveResidency = async (uid, d) => {
   const about = typeof d.about === 'string' ? d.about.trim().slice(0, 800) : '';
   const gallery = (Array.isArray(d.gallery) ? d.gallery : []).slice(0, 8).map((u) => text(u, 600)).filter(Boolean);
   if (gallery.some((u) => !/^https?:\/\//i.test(u))) throw new HttpsError('invalid-argument', 'Photos must be uploaded pictures');
-  const rentFrom = d.rentFrom === undefined || d.rentFrom === null || d.rentFrom === '' ? null : Number(d.rentFrom);
+  const classroom = d.kind === 'classroom';
+  const rentFrom = classroom ? null : d.rentFrom === undefined || d.rentFrom === null || d.rentFrom === '' ? null : Number(d.rentFrom);
   if (rentFrom !== null && (!Number.isFinite(rentFrom) || rentFrom < 0 || rentFrom > 500000)) throw new HttpsError('invalid-argument', 'Enter the monthly rent as a number');
-  const sharing = text(d.sharing, 80);
-  const forWhom = text(d.forWhom, 80);
+  // 'residency' = people live there and pay rent; 'classroom' = only the weekly FOLK class meets there (no stay, no rent).
+  const kind = d.kind === 'classroom' ? 'classroom' : 'residency';
+  const sharing = kind === 'classroom' ? '' : text(d.sharing, 80);
+  const forWhom = kind === 'classroom' ? '' : text(d.forWhom, 80);
   const contactPhone = text(d.contactPhone, 20);
   if (contactPhone && !/^\+?[0-9 ]{7,16}$/.test(contactPhone)) throw new HttpsError('invalid-argument', 'Enter a valid phone number');
   const amenities = (Array.isArray(d.amenities) ? d.amenities : []).slice(0, 20).map((a) => text(a, 40)).filter(Boolean);
   const timezone = d.timezone ? text(d.timezone, 60) : 'Asia/Kolkata';
   if (safeTz(timezone) !== timezone) throw new HttpsError('invalid-argument', 'Unknown timezone');
   const fields = {
-    name, address: text(d.address, 200), mapUrl, coverImage, about, gallery, rentFrom, sharing, forWhom, contactPhone, amenities, timezone, active: d.active !== false,
+    name, kind, address: text(d.address, 200), mapUrl, coverImage, about, gallery, rentFrom, sharing, forWhom, contactPhone, amenities, timezone, active: d.active !== false,
     ...Object.fromEntries(Object.entries({
       checkinOpensMin: optInt(d.checkinOpensMin, 0, 720, 'Check-in opens (minutes before)'),
       checkinClosesMin: optInt(d.checkinClosesMin, 0, 720, 'Check-in closes (minutes after)'),
@@ -333,7 +336,7 @@ const getResidencyOverview = async (uid, { residencyId, now = new Date() }) => {
       id: residency.id, name: residency.name, address: residency.address || '', mapUrl: residency.mapUrl || '', timezone: tz,
       rentFrom: residency.rentFrom ?? null, sharing: residency.sharing || '', forWhom: residency.forWhom || '', contactPhone: residency.contactPhone || '', amenities: Array.isArray(residency.amenities) ? residency.amenities : [],
       coverImage: residency.coverImage || '', about: residency.about || '', gallery: Array.isArray(residency.gallery) ? residency.gallery : [],
-      active: residency.active !== false, attendancePaused: residency.attendancePaused === true, joinOpen: residency.joinOpen !== false, paused: residency.active === false || residency.attendancePaused === true, checkinOpensMin: residency.checkinOpensMin ?? null, checkinClosesMin: residency.checkinClosesMin ?? null,
+      kind: residency.kind === 'classroom' ? 'classroom' : 'residency', active: residency.active !== false, attendancePaused: residency.attendancePaused === true, joinOpen: residency.joinOpen !== false, paused: residency.active === false || residency.attendancePaused === true, checkinOpensMin: residency.checkinOpensMin ?? null, checkinClosesMin: residency.checkinClosesMin ?? null,
       headId: residency.headId || null,
       geoMode: residency.geoMode || 'off', requireOtp: residency.requireOtp === true,
       ...(manage && residency.geo ? { geo: residency.geo } : {}),
@@ -369,7 +372,7 @@ const summarize = async (r, now, guides) => {
     next = classesOn(addDays(today, i), ctx).find((c) => c.status === 'scheduled' && (i > 0 || c.startsAt > now)) || null;
   }
   return {
-    id: r.id, name: r.name, address: r.address || '', slug: r.slug, active: r.active !== false, timezone: tz,
+    id: r.id, name: r.name, kind: r.kind === 'classroom' ? 'classroom' : 'residency', address: r.address || '', slug: r.slug, active: r.active !== false, timezone: tz,
     memberCount: members.size, nextClass: next ? { date: next.date, title: next.title, startsAt: next.startsAt.toISOString() } : null,
     managers: members.docs.filter((m) => m.data().residencyManage === true).map((m) => displayName(m.data())),
     guides: guides.filter((g) => Array.isArray(g.managedResidencyIds) && g.managedResidencyIds.includes(r.id)).map((g) => ({ id: g.id, name: displayName(g) })),
@@ -454,9 +457,9 @@ const listPublicResidencies = async ({ now = new Date() } = {}) => {
     }
     const mapUrl = typeof r.mapUrl === 'string' && /^https?:\/\//i.test(r.mapUrl) ? r.mapUrl : '';
     out.push({
-      id: r.id, name: text(r.name, 120), address: text(r.address, 300), mapUrl, timezone: tz,
+      id: r.id, name: text(r.name, 120), kind: r.kind === 'classroom' ? 'classroom' : 'residency', address: text(r.address, 300), mapUrl, timezone: tz,
       // A full residency hides its rent and the join button (its guide or the admin decides); the rest of the page stays.
-      joinOpen: r.joinOpen !== false, rentFrom: r.joinOpen !== false && Number.isFinite(r.rentFrom) ? r.rentFrom : null,
+      joinOpen: r.kind !== 'classroom' && r.joinOpen !== false, rentFrom: r.kind !== 'classroom' && r.joinOpen !== false && Number.isFinite(r.rentFrom) ? r.rentFrom : null,
       sharing: text(r.sharing, 80), forWhom: text(r.forWhom, 80), contactPhone: text(r.contactPhone, 20),
       amenities: (Array.isArray(r.amenities) ? r.amenities : []).filter((a) => typeof a === 'string').map((a) => text(a, 40)).filter(Boolean).slice(0, 20),
       about: typeof r.about === 'string' ? r.about.slice(0, 800) : '',

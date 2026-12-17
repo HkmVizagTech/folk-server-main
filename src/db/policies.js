@@ -25,7 +25,7 @@ const STAFF_MANAGED_FIELDS = ['stage', 'level', 'guideId', 'guideName', 'guidePh
 
 // Fields only an admin may write, for anyone (a FOLK guide cannot move a member to another residency, nor
 // grant schedule rights): the member's home residency, the right to manage its schedule, and `modules`.
-const ADMIN_ONLY_USER_FIELDS = ['modules', 'residencyId', 'residencyManage', 'managedResidencyIds'];
+const ADMIN_ONLY_USER_FIELDS = ['modules', 'residencyId', 'residencyManage', 'managedResidencyIds', 'phoneLogin'];
 
 /**
  * Every residency this person belongs to or runs: their home residency plus the ones an admin put in their
