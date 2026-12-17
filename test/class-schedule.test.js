@@ -26,14 +26,14 @@ test('class day, inside the window: open, and the rule class has no row yet', ()
   assert.equal(r.session.persisted, false);
   assert.equal(r.session.id, `r1_${SUN}_p1`);
   assert.equal(at(SUN, '16:30').state, STATES.OPEN, 'opens exactly 60 minutes before');
-  assert.equal(at(SUN, '19:30').state, STATES.OPEN, 'closes exactly 120 minutes after the start');
+  assert.equal(at(SUN, '20:00').state, STATES.OPEN, 'with an end time, it closes when the class ends');
 });
 
 test('class day, before and after the window', () => {
   const early = at(SUN, '16:29');
   assert.equal(early.state, STATES.NOT_OPEN_YET);
   assert.equal(early.opensAt, ist(SUN, '16:30').toISOString());
-  const late = at(SUN, '19:31');
+  const late = at(SUN, '20:01');
   assert.equal(late.state, STATES.CLOSED);
   assert.equal(late.nextClass.date, '2026-08-23', 'next class is the following Sunday');
 });
@@ -56,7 +56,7 @@ test('the weekday comes from the residency timezone, not UTC', () => {
 });
 
 test('a late class still accepts a scan just after midnight', () => {
-  const night = { ...sunday, time: '23:30', endTime: '23:59' };
+  const night = { ...sunday, time: '23:30', endTime: '' };
   const r = resolveCheckin({ residency, programs: [night], sessions: [], now: ist('2026-08-17', '00:10') });
   assert.equal(r.state, STATES.OPEN);
   assert.equal(r.session.date, SUN, 'it is still Sunday night\'s class');
@@ -165,4 +165,16 @@ test('looking back keeps past classes even after the weekly day was moved or del
   assert.equal(classesOn(SUN, ctx([{ ...sunday, day: 3 }], false)).length, 0, 'forward-looking: stale');
   assert.equal(classesOn(SUN, ctx([{ ...sunday, day: 3 }], true)).length, 1, 'history: the class that happened is still listed');
   assert.equal(classesOn(SUN, ctx([], true)).length, 1, 'history after the rule is deleted');
+});
+
+test('no end time: check-in stays open that night and stops at 1:00 AM; an explicit closing time still wins', () => {
+  const open = { ...sunday, endTime: '' };
+  const run = (date, hhmm, res = residency) => resolveCheckin({ residency: res, programs: [open], sessions: [], now: ist(date, hhmm) });
+  assert.equal(run(SUN, '21:30').state, STATES.OPEN, 'long after the old 2-hour limit');
+  assert.equal(run(SUN, '23:59').state, STATES.OPEN);
+  const after = run('2026-08-17', '00:45');
+  assert.equal(after.state, STATES.OPEN, 'still the same night');
+  assert.equal(after.session.date, SUN);
+  assert.notEqual(run('2026-08-17', '01:01').state, STATES.OPEN, 'closed after 1 AM');
+  assert.equal(run(SUN, '19:31', { ...residency, checkinClosesMin: 120 }).state, STATES.CLOSED, 'a residency closing time still applies');
 });
