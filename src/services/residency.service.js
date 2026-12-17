@@ -523,12 +523,21 @@ const getClassAttendance = async (uid, { sessionId }) => {
     const g = u.exists ? (u.data().guideName || u.data().spiritualGuideName || '') : '';
     if (g) guides.set(id, g);
   }));
+  // Mobile numbers only for the people who run this residency (admin or its guides), never for a resident looking in.
+  const phones = new Map();
+  if (manage) {
+    await Promise.all([...new Set(rows.map((r) => r.userId))].slice(0, 500).map(async (id) => {
+      const u = await db.collection('users').doc(id).get();
+      const p = u.exists ? (u.data().phone || '') : '';
+      if (p) phones.set(id, String(p));
+    }));
+  }
   const homes = new Map((await Promise.all(homeIds.map((id) => sessions.loadResidency(id)))).filter(Boolean).map((r) => [r.id, r.name]));
   return {
     session: { id: session.id, date: session.date, title: session.title || '', status: session.status },
     canManage: manage,
     present: rows.map((r) => ({
-      userId: r.userId, name: r.name || 'Unnamed', guideName: r.guideName || guides.get(r.userId) || '', isVisitor: r.isVisitor === true, source: r.source || '', method: r.method || '',
+      userId: r.userId, name: r.name || 'Unnamed', phone: phones.get(r.userId) || '', guideName: r.guideName || guides.get(r.userId) || '', isVisitor: r.isVisitor === true, source: r.source || '', method: r.method || '',
       homeResidency: r.isVisitor ? (homes.get(r.homeResidencyId) || '') : '',
       flagged: r.flagged === true, distanceM: Number.isFinite(r.distanceM) ? r.distanceM : null,
       markedAt: r.markedAt && r.markedAt.toDate ? r.markedAt.toDate().toISOString() : r.markedAt || null,
