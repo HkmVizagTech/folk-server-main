@@ -81,6 +81,20 @@ const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 const signedIn = (ctx) => !!ctx.uid;
 // A member creating their own profile starts with an empty chanting record.
 const freshSadhanaSummary = (u) => ['streak', 'longestStreak', 'score'].every((k) => u[k] === undefined || u[k] === 0);
+/** A FOLK guide's own member: guided by them, or living in a residency they run. */
+const guideOwnsMember = (ctx, u) => !!u && (u.guideId === ctx.uid || (!!u.residencyId && residencyIdsOf(ctx).includes(u.residencyId)));
+/** Records about one member (collection -> the field naming the member). A guide reads only their own members' records. */
+const MEMBER_SCOPE = {
+  sadhana_logs: 'userId', attendance: 'userId', prasadam_logs: 'userId', seva_registrations: 'userId', registrations: 'userId',
+  accommodation_requests: 'userId', enrollments: 'userId', payments: 'userId',
+};
+/** Write check for a member's record: admin any; a guide only for their own member. */
+const ownMemberWrite = async (ctx, userId, env) => {
+  if (isSuperAdmin(ctx)) return true;
+  if (!isStaff(ctx) || typeof userId !== 'string' || !userId || userId.includes('/')) return false;
+  return guideOwnsMember(ctx, await env.getBefore(`users/${userId}`));
+};
+
 const STAFF_ONLY_NOTICES = ['new_contact_message', 'new_hostel_booking', 'new_join_request'];
 // Website contact messages are read by the admin alone.
 const ADMIN_ONLY_NOTICES = ['new_contact_message'];
@@ -237,7 +251,7 @@ const READ = {
   // An admin sees every registration; a devotee only their own and those of the members they guide (stamped guideId).
   trip_registrations: { list: signedIn, doc: (ctx, id, data) => signedIn(ctx) && (!data || data.userId === ctx.uid || isSuperAdmin(ctx) || (isStaff(ctx) && !!data.guideId && data.guideId === ctx.uid)) },
   payments: { list: signedIn, doc: ownerOrStaff },
-  followups: { list: isStaff, doc: isStaff },
+  followups: { list: isStaff, doc: (ctx, id, data) => isSuperAdmin(ctx) || (isStaff(ctx) && (!data || data.guideId === ctx.uid)) },
   contact_messages: { list: isSuperAdmin, doc: isSuperAdmin },
   broadcasts: { list: isStaff, doc: isStaff },
   // otp_codes, event_secrets, system: server only.
@@ -372,7 +386,10 @@ const WRITE = {
     if (ctx.uid === id && !hasAny(changed, STAFF_MANAGED_FIELDS)) {
       return !hasAny(changed, SADHANA_USER_FIELDS) || validSadhanaProfile(ctx, id, before, after, env);
     }
-    return isStaff(ctx) && (before.role || 'devotee') === 'devotee';
+    if (!isStaff(ctx) || (before.role || 'devotee') !== 'devotee') return false;
+    if (guideOwnsMember(ctx, before)) return true;
+    // Taking on a member who has no guide yet: only the guide fields, and only to oneself.
+    return !before.guideId && after.guideId === ctx.uid && changed.every((k) => ['guideId', 'guideName', 'guidePhone', 'updatedAt'].includes(k));
   },
 
   registrations: async (ctx, { type, before, after }) => {
@@ -393,8 +410,8 @@ const WRITE = {
   // Staff record attendance (QR check-in and the roll call) and may remove a
   // record again — un-ticking a name in the roll call deletes it, which is
   // how "absent" is stored: no record at all.
-  attendance: async (ctx) => isStaff(ctx),
-  prasadam_logs: async (ctx, { type }) => (type === 'delete' ? isSuperAdmin(ctx) : isStaff(ctx)),
+  attendance: async (ctx, { before, after }, env) => ownMemberWrite(ctx, (after || before || {}).userId, env),
+  prasadam_logs: async (ctx, { type, before, after }, env) => (type === 'delete' ? isSuperAdmin(ctx) : ownMemberWrite(ctx, (after || before || {}).userId, env)),
 
   // Status changes go through the server's /updateAccommodationStatus.
   accommodation_requests: async (ctx, { type, after }) => {
@@ -460,7 +477,8 @@ const WRITE = {
     return isSuperAdmin(ctx) || (isStaff(ctx) && before.guideId === ctx.uid);
   },
 
-  courses: async (ctx, { type }) => (type === 'delete' ? isSuperAdmin(ctx) : isStaff(ctx)),
+  // Courses are the team's own catalogue, not a member's record: the admin runs them.
+  courses: async (ctx) => isSuperAdmin(ctx),
 
   enrollments: async (ctx, { type, id, after }) => {
     if (type === 'delete') return isSuperAdmin(ctx);
@@ -546,4 +564,4 @@ const canManageResidency = (who, residencyId) => !!who && !!residencyId
     || (who.role === 'folks_head' && Array.isArray(who.managedResidencyIds) && who.managedResidencyIds.includes(residencyId))
     || (who.residencyManage === true && !!who.residencyId && who.residencyId === residencyId));
 
-module.exports = { residencyIdsOf, canViewResidency, canManageResidency, ADMIN_ONLY_USER_FIELDS, SADHANA_MAX_LOG_SCORE, canList, canRead, canWrite, affectedKeys, stageOf, canSeeEvent, validTraveller, ROOT_ADMIN_UID, EVENT_AUDIENCES, ID_TYPES, TRIP_OWNER_DETAIL_FIELDS, READ, WRITE };
+module.exports = { guideOwnsMember, MEMBER_SCOPE, residencyIdsOf, canViewResidency, canManageResidency, ADMIN_ONLY_USER_FIELDS, SADHANA_MAX_LOG_SCORE, canList, canRead, canWrite, affectedKeys, stageOf, canSeeEvent, validTraveller, ROOT_ADMIN_UID, EVENT_AUDIENCES, ID_TYPES, TRIP_OWNER_DETAIL_FIELDS, READ, WRITE };
