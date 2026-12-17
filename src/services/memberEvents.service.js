@@ -109,6 +109,7 @@ const memberEvents = async ({ phone, now = new Date() }) => {
     });
   }
   const scanned = new Set((await db.collection('class_attendance').where('userId', '==', me.id).get()).docs.map((d) => d.data().residencyId).filter(Boolean));
+  if (me.residencyId) scanned.add(me.residencyId); // people who live in it have its weekly class too, scanned yet or not
   for (const rid of scanned) {
     const rs = await sessions.loadResidency(rid);
     if (!rs || rs.active === false) continue;
