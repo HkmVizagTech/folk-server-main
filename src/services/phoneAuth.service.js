@@ -68,9 +68,11 @@ const findUidByPhone = async (phone) => {
   const guideAllowed = profile.role === 'folks_head' && profile.phoneLogin === true;
   if (ELEVATED_ROLES.includes(profile.role) && !guideAllowed) {
     log.warn(`Refused phone login into elevated account ${uid} (${profile.role}) via profile phone.`);
-    throw new Error(
-      'Staff accounts can\'t sign in with a phone number here. Please sign in with your email or Google account.'
-    );
+    const e = new Error(profile.role === 'admin'
+      ? 'Staff accounts can\'t sign in with a phone number. Admins sign in at folkvizag.org/admin with the username and password.'
+      : 'Staff accounts can\'t sign in with a phone number here. Please sign in with your email, or ask an admin to turn on mobile sign-in for you.');
+    e.refusal = true;
+    throw e;
   }
 
   let rec;
