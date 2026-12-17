@@ -1,7 +1,7 @@
 'use strict';
 
 const otpService = require('../services/otp.service');
-const { signInWithPhone } = require('../services/phoneAuth.service');
+const { signInWithPhone, findUidByPhone } = require('../services/phoneAuth.service');
 const { normalizePhone, isValidIndianPhone } = require('../utils/phone');
 const env = require('../config/env');
 
@@ -11,6 +11,9 @@ exports.sendOtp = async (data) => {
   if (!isValidIndianPhone(phone)) {
     throw new Error('Please enter a valid Indian mobile number (e.g. +91 9876543210).');
   }
+
+  // An account that may never sign in by phone (an admin) is told now, before any code is sent.
+  try { await findUidByPhone(phone); } catch (e) { if (e && e.refusal) throw e; }
 
   const code = otpService.generateOTP();
   const issued = await otpService.issueOTP(phone, code);
