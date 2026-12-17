@@ -115,12 +115,22 @@ const checkData = (data) => {
 };
 
 // ------------------------------------------------------------------ handlers
+// A guide reads a member's records (japa, attendance, seva...) only for their own members; admin reads all.
+const hiddenFromGuide = async (ctx, collection, doc, cache) => {
+  const field = policies.MEMBER_SCOPE[collection];
+  if (!field || ctx.role !== 'folks_head' || !doc) return false;
+  const member = doc[field];
+  if (!member || member === ctx.uid) return false;
+  if (!cache.has(member)) { const s = await db.collection('users').doc(String(member)).get(); cache.set(member, s.exists ? s.data() : null); }
+  return !policies.guideOwnsMember(ctx, cache.get(member));
+};
+
 exports.dbGet = async (data, context) => {
   const { collection, id } = parsePath(data && data.path);
   const ctx = await loadCtx(context);
   const snap = await db.collection(collection).doc(id).get();
   const doc = plain(snap);
-  if (!policies.canRead(ctx, collection, id, doc)) throw deny(ctx, `read ${collection}/${id}`);
+  if (!policies.canRead(ctx, collection, id, doc) || await hiddenFromGuide(ctx, collection, doc, new Map())) throw deny(ctx, `read ${collection}/${id}`);
   return { id, exists: !!doc, data: doc, v: versionOf(snap) };
 };
 
@@ -143,9 +153,10 @@ exports.dbQuery = async (data, context) => {
   q = q.limit(limit);
   const snap = await q.get();
   const docs = [];
+  const owners = new Map();
   for (const d of snap.docs) {
     const doc = plain(d);
-    if (policies.canRead(ctx, collection, d.id, doc)) docs.push({ id: d.id, data: doc, v: versionOf(d) });
+    if (policies.canRead(ctx, collection, d.id, doc) && !(await hiddenFromGuide(ctx, collection, doc, owners))) docs.push({ id: d.id, data: doc, v: versionOf(d) });
   }
   return { docs };
 };

@@ -189,6 +189,20 @@ test('a member of another residency is marked as a visitor; their home residency
   assert.equal((await pool.query("SELECT residency_id FROM users WHERE id = 'm2'")).rows[0].residency_id, 'r2');
 });
 
+test('a member under another guide can scan this class; the residency guide sees their name, phone, time and guide', async () => {
+  await appDb.collection('users').doc('m2').update({ guideId: 'guide2' });
+  await appDb.collection('users').doc('guide1').update({ managedResidencyIds: ['r1'] });   // guide1 runs this residency
+  const sid = (await pool.query("SELECT session_id FROM class_attendance WHERE user_id = 'm2' ORDER BY id LIMIT 1")).rows[0].session_id;
+  const list = ok(await call('getClassAttendance', { sessionId: sid }, 'guide1'));
+  const m2 = list.present.find((p) => p.userId === 'm2');
+  assert.ok(m2, 'listed on guide1 class');
+  assert.equal(m2.name, 'Hari Prasad'); assert.equal(m2.phone, '9876522222');
+  assert.ok(m2.markedAt); assert.equal(m2.isVisitor, true);
+  assert.match(m2.guideName, /Anand/);   // shown under the guide they belong to
+  // guide1 cannot open this member's full record: they are not guide1's member
+  await assert.rejects(require('../src/services/residency.service').getMemberProfile('guide1', { memberId: 'm2' }), /not in your/);
+});
+
 test('device token: only the server can mint it; tampered, foreign or expired ones identify nobody', async () => {
   const good = svc._test.sign('m1', Date.now());
   const ctx = (token) => svc.getCheckinContext({ slug: 'vzg-aaaaaa', deviceToken: token }, {}, at(SUN, '17:30'));

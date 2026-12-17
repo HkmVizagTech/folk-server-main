@@ -190,10 +190,13 @@ test('event RSVP counters: allowed by exactly one, with the precondition retry f
   assert.equal(reg.data.status, 'Attending');
   assert.equal(reg.data.token, 'AB12CD34');
   denied(await call('dbGet', { path: 'registrations/evtA_dev1' }, 'dev2'));
+  denied(await call('dbGet', { path: 'registrations/evtA_dev1' }, 'gd'));
   // list is filtered per document: dev2 sees none of dev1's registrations, staff sees them
   const filt = [{ field: 'eventId', op: '==', value: 'evtA' }];
   assert.equal(ok(await call('dbQuery', { collection: 'registrations', filters: filt }, 'dev2')).docs.length, 0);
-  assert.equal(ok(await call('dbQuery', { collection: 'registrations', filters: filt }, 'gd')).docs.length, 1);
+  assert.equal(ok(await call('dbQuery', { collection: 'registrations', filters: filt }, 'adm')).docs.length, 1);
+  // a guide sees only their own members' registrations; dev1 is not gd's member
+  assert.equal(ok(await call('dbQuery', { collection: 'registrations', filters: filt }, 'gd')).docs.length, 0);
   // public site: signed-out list of events works and keeps timestamps as ISO strings
   const pub = ok(await call('dbQuery', { collection: 'events', filters: [], orders: [{ field: 'dateISO', dir: 'asc' }] }));
   assert.equal(pub.docs.length, 1);
