@@ -93,6 +93,9 @@ const env = {
     source: str('GUPSHUP_SOURCE'),
     appName: str('GUPSHUP_APP_NAME'),
     accommodationTemplateId: str('GUPSHUP_TEMPLATE_ACCOMMODATION_ID', 'accommodation_status_updated'),
+    // Approved WhatsApp template for rent reminders: params are [name, amount, due date]. Unset = no automatic WhatsApp (the app
+    // still shows the reminder, and guides can send one from their rent table).
+    rentReminderTemplateId: str('GUPSHUP_TEMPLATE_RENT_REMINDER_ID'),
   },
 
   // Class attendance QR: signs the "remember this phone" token. Unset = a random secret per process (tokens then

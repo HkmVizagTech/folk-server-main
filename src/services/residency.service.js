@@ -434,7 +434,7 @@ const listPublicResidencies = async ({ now = new Date() } = {}) => {
     }
     const mapUrl = typeof r.mapUrl === 'string' && /^https?:\/\//i.test(r.mapUrl) ? r.mapUrl : '';
     out.push({
-      name: text(r.name, 120), address: text(r.address, 300), mapUrl, timezone: tz,
+      id: r.id, name: text(r.name, 120), address: text(r.address, 300), mapUrl, timezone: tz,
       rentFrom: Number.isFinite(r.rentFrom) ? r.rentFrom : null,
       sharing: text(r.sharing, 80), forWhom: text(r.forWhom, 80), contactPhone: text(r.contactPhone, 20),
       amenities: (Array.isArray(r.amenities) ? r.amenities : []).filter((a) => typeof a === 'string').map((a) => text(a, 40)).filter(Boolean).slice(0, 20),

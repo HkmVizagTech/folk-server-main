@@ -26,6 +26,8 @@ const server = app.listen(env.port, () => {
   dbReady.then(() => ensurePhoneIndex())
     .then((r) => log.info('[phone-index]', r.skipped ? 'already built' : `built: ${r.updated} of ${r.scanned} profiles updated`))
     .catch((e) => log.error('[phone-index] build failed:', e.message));
+  // Monthly rent bills and reminders (every 6 hours; each reminder is sent once).
+  dbReady.then(() => require('./jobs/rentReminders').start());
 });
 
 // Graceful shutdown: stop accepting connections, let in-flight requests finish.

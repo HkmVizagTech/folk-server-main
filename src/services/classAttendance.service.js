@@ -359,5 +359,6 @@ const verifyCheckinOtp = async (data, context, { now = new Date() } = {}) => {
 
 module.exports = {
   getCheckinContext, lookupAttendee, submitCheckin, submitAppCheckin, sendCheckinOtp, verifyCheckinOtp,
+  findMemberByPhone, createGuest, cleanAppProfile, guideNameOf,
   _test: { distanceM, maskName, signProof: (phone, t) => deviceToken.signProof(secret, phone, t), guestId, noteProbe, probes, sign: (id, t) => deviceToken.sign(secret, id, t), PROBE_LIMIT },
 };
