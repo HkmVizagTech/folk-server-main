@@ -8,10 +8,10 @@ const admin = { uid: 'admin1', role: 'admin' };
 const guide = { uid: 'guide1', role: 'folks_head' };
 const member = { uid: 'member1', role: 'devotee' };
 
-test('a website contact message notice is visible to staff only', () => {
+test('a website contact message notice is visible to the admin only', () => {
   const notice = { type: 'new_contact_message', title: 'New message from the website', message: 'Ravi (General question): hello' };
   assert.equal(canRead(admin, 'notifications', 'n1', notice), true);
-  assert.equal(canRead(guide, 'notifications', 'n1', notice), true);
+  assert.equal(canRead(guide, 'notifications', 'n1', notice), false);
   assert.equal(canRead(member, 'notifications', 'n1', notice), false);
 });
 

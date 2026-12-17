@@ -137,6 +137,13 @@ const requestToJoin = async (uid, data, { now = new Date() } = {}) => {
     type: living ? 'switch' : 'join', fromResidencyId: living ? living.residencyId : '', fromResidencyName: living ? living.residencyName || '' : '',
   };
   if (old.exists) await ref.update(doc); else await ref.set({ ...doc, createdAt: ts() });
+  // Tell the admin and the residency's guides (best effort: the request is already saved).
+  await db.collection('notifications').add({
+    type: 'new_join_request', joinResidencyId: residency.id,
+    title: doc.type === 'switch' ? 'Request to move residency' : 'New request to join a residency',
+    message: `${doc.name} asked to ${doc.type === 'switch' ? 'move to' : 'join'} ${residency.name || 'a residency'}.`,
+    link: `residency:${residency.id}`, createdAt: ts(), createdBy: uid,
+  }).catch(() => {});
   return { ok: true, status: 'new', contactPhone: residency.contactPhone || '' };
 };
 

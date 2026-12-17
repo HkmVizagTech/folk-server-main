@@ -232,3 +232,15 @@ test('a FOLK guide sees class activity of the members they guide, and only their
   const other = await svc.getMembersClassActivity('guide', { guideId: 'adm', now: ist('2026-08-20', '10:00') });
   assert.deepEqual(Object.keys(other.activity).sort(), ['m1', 'm3'], 'a non-admin guideId is ignored');
 });
+
+test('an admin who is also a FOLK guide (has a guide code) can run a residency and is listed as a guide', async () => {
+  const svc = require('../src/services/residency.service');
+  await appDb.collection('users').doc('owner').set({ uid: 'owner', name: 'Mukunda Gauranga Dasa', role: 'admin', guideCode: 'MKGD' });
+  await appDb.collection('users').doc('plainadm').set({ uid: 'plainadm', name: 'Just Admin', role: 'admin' });
+  const guides = await svc.listGuides('adm');
+  assert.ok(guides.some((g) => g.code === 'MKGD' && /MKGD · Mukunda/.test(g.name)), 'listed as a guide');
+  assert.ok(!guides.some((g) => /Just Admin/.test(g.name)), 'an admin without a guide code is not');
+  assert.equal((await svc.setGuideResidencies('adm', { userId: 'owner', residencyIds: [A] })).count, 1);
+  assert.equal((await svc.setGuideResidencies('adm', { userId: 'owner', residencyIds: [] })).count, 0);
+  await assert.rejects(svc.setGuideResidencies('adm', { userId: 'plainadm', residencyIds: [A] }), /Only FOLK guides/);
+});

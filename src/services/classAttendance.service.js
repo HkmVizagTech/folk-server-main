@@ -18,7 +18,7 @@ const { normalizePhone: digitsToPhone, isValidIndianPhone } = require('../utils/
 // A phone number is typed text: digits with the usual spaces, dashes, brackets and a leading +. Anything else (objects,
 // arrays, SQL, scripts) is not a number at all.
 const normalizePhone = (raw) => (typeof raw === 'string' && /^[+\d\s().-]{6,25}$/.test(raw) ? digitsToPhone(raw) : '');
-const { guideLabel } = require('../utils/guideLabel');
+const { guideLabel, isGuide, loadGuideDocs } = require('../utils/guideLabel');
 const deviceToken = require('../utils/deviceToken');
 const { checkinState } = require('./classSession.service');
 const otpService = require('./otp.service');
@@ -122,8 +122,8 @@ const identify = async (context, token) => {
 
 /** FOLK guides (devotees with the folks_head role), this residency's own first. Names only. */
 const listGuides = async (residencyId) => {
-  const snap = await db.collection('users').where('role', '==', 'folks_head').get();
-  return snap.docs.map(snapUser).filter((g) => displayName(g))
+  const docs = await loadGuideDocs(db);
+  return docs.map(snapUser).filter((g) => displayName(g))
     .sort((a, b) => ((b.residencyId === residencyId) - (a.residencyId === residencyId)) || displayName(a).localeCompare(displayName(b)))
     .map((g) => ({ id: g.id, name: guideLabel(g) || displayName(g) }));
 };
@@ -158,7 +158,7 @@ const cleanProfile = async (p) => {
   if (typeof profile.guideId === 'string' && profile.guideId && profile.guideId !== 'none') {
     const g = await loadUser(profile.guideId);
     // Only a real FOLK guide may be picked: the form must not be a way to point a member at any account.
-    if (!g || g.role !== 'folks_head') throw new HttpsError('invalid-argument', 'Please choose a guide from the list');
+    if (!isGuide(g)) throw new HttpsError('invalid-argument', 'Please choose a guide from the list');
     guide = { guideId: g.id, guideName: guideLabel(g) || displayName(g), guidePhone: str(g.phone, 20) };
   }
   return { name, college, studyYear, guide };

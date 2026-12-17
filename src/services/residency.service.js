@@ -13,7 +13,7 @@
 const { db, admin } = require('../config/firebase');
 const { HttpsError } = require('../utils/errors');
 const { residencyIdsOf, canViewResidency, canManageResidency } = require('../db/policies');
-const { guideLabel } = require('../utils/guideLabel');
+const { guideLabel, isGuide, loadGuideDocs } = require('../utils/guideLabel');
 const eventCheckin = require('./eventCheckin');
 const sessions = require('./classSession.service');
 const { classesOn, classRules, partsOf, addDays, safeTz, TIME_RE } = require('./classSchedule');
@@ -188,11 +188,11 @@ const setResidencyGuides = async (uid, { residencyId, guideIds }) => {
   await adminOnly(uid);
   await needResidency(residencyId);
   const want = new Set(Array.isArray(guideIds) ? guideIds.filter((x) => typeof x === 'string' && x && !x.includes('/')) : []);
-  const snap = await db.collection('users').where('role', '==', 'folks_head').get();
-  const known = new Set(snap.docs.map((d) => d.id));
+  const docs = await loadGuideDocs(db);
+  const known = new Set(docs.map((d) => d.id));
   for (const id of want) if (!known.has(id)) throw new HttpsError('invalid-argument', 'Only FOLK guides can run a residency');
   let changed = 0;
-  for (const d of snap.docs) {
+  for (const d of docs) {
     const cur = Array.isArray(d.data().managedResidencyIds) ? d.data().managedResidencyIds : [];
     const has = cur.includes(residencyId);
     if (want.has(d.id) === has) continue;
@@ -209,7 +209,7 @@ const setGuideResidencies = async (uid, { userId, residencyIds }) => {
   if (typeof userId !== 'string' || !userId || userId.includes('/')) throw new HttpsError('invalid-argument', 'Choose a guide');
   const ref = db.collection('users').doc(userId);
   const snap = await ref.get();
-  if (!snap.exists || snap.data().role !== 'folks_head') throw new HttpsError('invalid-argument', 'Only FOLK guides can run residencies');
+  if (!snap.exists || !isGuide(snap.data())) throw new HttpsError('invalid-argument', 'Only FOLK guides can run residencies');
   const ids = [...new Set(Array.isArray(residencyIds) ? residencyIds.filter((x) => typeof x === 'string' && x && !x.includes('/')) : [])].slice(0, 100);
   for (const id of ids) await needResidency(id);
   await ref.update({ managedResidencyIds: ids, updatedAt: ts() });
@@ -219,8 +219,8 @@ const setGuideResidencies = async (uid, { userId, residencyIds }) => {
 /** Admin: the FOLK guides, for the "who runs this residency" picker. */
 const listGuides = async (uid) => {
   await adminOnly(uid);
-  const snap = await db.collection('users').where('role', '==', 'folks_head').get();
-  return snap.docs.map((d) => ({
+  const docs = await loadGuideDocs(db);
+  return docs.map((d) => ({
     id: d.id, name: guideLabel(d.data()) || displayName(d.data()), code: d.data().guideCode || '', phone: d.data().phone || '',
     residencyIds: Array.isArray(d.data().managedResidencyIds) ? d.data().managedResidencyIds : [],
   })).sort((a, b) => a.name.localeCompare(b.name));
@@ -379,7 +379,7 @@ const summarize = async (r, now, guides) => {
   };
 };
 
-const loadGuides = async () => (await db.collection('users').where('role', '==', 'folks_head').get()).docs.map((d) => ({ id: d.id, ...d.data() }));
+const loadGuides = async () => (await loadGuideDocs(db)).map((d) => ({ id: d.id, ...d.data() }));
 
 /** Residencies for the admin list: each with member count, next class and the guides who run it. */
 const listResidencies = async (uid, { now = new Date() } = {}) => {
