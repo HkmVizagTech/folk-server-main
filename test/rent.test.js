@@ -91,6 +91,7 @@ test('starting a stay places the member, makes bills from the start month and ap
   const mine = await rent.getMyRent('m1', {}, at('2026-12-17T05:00:00Z'));
   assert.deepEqual(mine.bills.map((b) => b.month), ['2026-12', '2026-11', '2026-10']);
   assert.equal(mine.bills[0].dueDate, '2026-12-05'); assert.equal(mine.bills[0].status, 'overdue');
+  assert.equal(mine.bills[2].dueDate, '2026-10-12'); // joined after the due day: the first bill is due the day they joined
   assert.equal(mine.totalDue, 12000);
   assert.equal(mine.requests.length, 0);
   await assert.rejects(rent.startStay('g1', { userId: 'm1', residencyId: 'r1', monthlyRent: 4000 }), /already lives in this residency/);
@@ -100,7 +101,7 @@ test('payments: only the residency guide records, never more than is owed, histo
   const rent = require('../src/services/rent.service');
   await assert.rejects(rent.recordRentPayment('g2', { billId: 'stay_m1_r1_2026-10', amount: 1000 }), /do not run/);
   await assert.rejects(rent.recordRentPayment('m1', { billId: 'stay_m1_r1_2026-10', amount: 1000 }), /do not run/);
-  await assert.rejects(rent.recordRentPayment('g1', { billId: 'stay_m1_r1_2026-10', amount: 9000 }), /Only 4000/);
+  await assert.rejects(rent.recordRentPayment('g1', { billId: 'stay_m1_r1_2026-10', amount: 9000 }), /Only ₹4,000/);
   const p = await rent.recordRentPayment('g1', { billId: 'stay_m1_r1_2026-10', amount: 4000, mode: 'upi', note: 'GPay' }, at('2026-12-17T05:00:00Z'));
   assert.equal(p.bill.status, 'paid');
   await rent.recordRentPayment('g1', { billId: 'stay_m1_r1_2026-11', amount: 1500 }, at('2026-12-17T05:00:00Z'));
@@ -167,4 +168,14 @@ test('a resident can ask to switch residency; the new guide approves; the old st
   const old = await rent.getResidencyRent('g1', { residencyId: 'r1' }, at('2026-12-17T05:00:00Z'));
   assert.equal(old.rows.length, 0);
   assert.equal(old.formerOwing[0].owed, 8000);
+});
+
+test('moving a member with the residency picker ends their rent stay at the old residency', async () => {
+  const rent = require('../src/services/rent.service');
+  const residency = require('../src/services/residency.service');
+  await residency.assignResidency('adm', { userIds: ['m1'], residencyId: 'r1' });
+  await rent.startStay('g1', { userId: 'm1', residencyId: 'r1', monthlyRent: 4000, startDate: '2026-12-01' }, at('2026-12-17T05:00:00Z'));
+  await residency.assignResidency('adm', { userIds: ['m1'], residencyId: 'r2' });
+  assert.equal((await appDb.collection('stays').doc('stay_m1_r1').get()).data().status, 'ended');
+  await residency.assignResidency('adm', { userIds: ['m1'], residencyId: null });
 });
