@@ -122,6 +122,7 @@ const requestToJoin = async (uid, data, { now = new Date() } = {}) => {
   if (!who) throw new HttpsError('permission-denied', 'Please finish your profile first');
   if (STAFF.includes(who.role)) throw new HttpsError('failed-precondition', 'Guides and admins do not need to request a stay');
   const residency = await loadResidency(data && data.residencyId);
+  if (residency.kind === 'classroom') throw new HttpsError('failed-precondition', 'This is a FOLK class room: people do not stay here');
   if (residency.active === false || residency.joinOpen === false) throw new HttpsError('failed-precondition', 'This residency is full right now. Please look at another residency or ask your guide.');
   // A resident may ask to move to another residency ("switch"); asking for the one they live in makes no sense.
   const living = await activeStayOf(uid);
@@ -196,6 +197,7 @@ const startStay = async (uid, data, { now = new Date() } = {}) => {
   if (!member) throw new HttpsError('not-found', 'Member not found');
   if (STAFF.includes(member.role)) throw new HttpsError('failed-precondition', 'Guides and admins do not pay rent here');
   const residency = await loadResidency(data.residencyId);
+  if (residency.kind === 'classroom') throw new HttpsError('failed-precondition', 'This is a FOLK class room: people do not stay here');
   if (!(who.role === 'admin' || canRun(who, residency.id) || member.guideId === uid)) throw new HttpsError('permission-denied', 'This member is not under your care');
   const today = istDay(now);
   const monthlyRent = money(data.monthlyRent, 'the monthly rent', { min: 1 });

@@ -49,6 +49,7 @@ before(async () => {
   const put = (c, id, d) => appDb.collection(c).doc(id).set(d);
   await put('residencies', 'r1', { name: 'MVP Residency', active: true, contactPhone: '9876500001' });
   await put('residencies', 'r2', { name: 'Gajuwaka', active: true });
+  await put('residencies', 'rc', { name: 'FOLK Jonnada', kind: 'classroom', active: true });
   await put('users', 'adm', { uid: 'adm', name: 'Admin', role: 'admin' });
   await put('users', 'g1', { uid: 'g1', name: 'Prabhu Das', role: 'folks_head', phone: '9876500001', managedResidencyIds: ['r1'] });
   await put('users', 'g2', { uid: 'g2', name: 'Anand Das', role: 'folks_head', phone: '9876500002', managedResidencyIds: ['r2'] });
@@ -193,4 +194,14 @@ test('a full residency hides its rent, refuses new requests, and can be opened a
   const shown = (await res.listPublicResidencies()).find((r) => r.id === 'r2');
   assert.equal(shown.joinOpen, true); assert.equal(shown.rentFrom, 3000);
   assert.equal((await rent.requestToJoin('m2', { residencyId: 'r2' })).status, 'new');
+});
+
+test('a FOLK class room takes no stays and shows no rent or join button on the website', async () => {
+  const rent = require('../src/services/rent.service');
+  await assert.rejects(rent.requestToJoin('m1', { residencyId: 'rc' }), /class room/);
+  await assert.rejects(rent.startStay('g1', { userId: 'm1', residencyId: 'rc', monthlyRent: 3000, dueDay: 5 }), /class room/);
+  const pub = (await require('../src/services/residency.service').listPublicResidencies()).find((x) => x.id === 'rc');
+  assert.equal(pub.kind, 'classroom');
+  assert.equal(pub.rentFrom, null);
+  assert.equal(pub.joinOpen, false);
 });

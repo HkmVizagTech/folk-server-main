@@ -14,9 +14,10 @@ const ELEVATED_ROLES = ['admin', 'folks_head'];
 //   2) A users/{uid} profile whose `phone` field matches. That field is NOT
 //      verified: a devotee can type any number into their own profile, and
 //      staff can edit devotee profiles. So this step is restricted:
-//        - elevated accounts (admin / folks_head) are never matched this way,
+//        - elevated accounts (admin / folks_head) are not matched this way,
 //          otherwise anyone who got a phone onto an admin profile could log in
-//          as that admin;
+//          as that admin. The one exception: a FOLK guide whose profile an
+//          admin marked `phoneLogin` (an admin-only field);
 //        - if several profiles claim the number, nothing is matched - we can't
 //          tell which one is the real owner.
 //      When a match is found, the number is written into the account's Auth
@@ -62,7 +63,10 @@ const findUidByPhone = async (phone) => {
   }
 
   const [[uid, profile]] = [...candidates.entries()];
-  if (ELEVATED_ROLES.includes(profile.role)) {
+  // A FOLK guide can sign in with their mobile OTP only when an ADMIN switched `phoneLogin` on for that profile (guides set
+  // up by the team have a number the team typed in). The admin role never signs in by an unverified profile phone.
+  const guideAllowed = profile.role === 'folks_head' && profile.phoneLogin === true;
+  if (ELEVATED_ROLES.includes(profile.role) && !guideAllowed) {
     log.warn(`Refused phone login into elevated account ${uid} (${profile.role}) via profile phone.`);
     throw new Error(
       'Staff accounts can\'t sign in with a phone number here. Please sign in with your email or Google account.'
