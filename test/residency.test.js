@@ -165,6 +165,8 @@ test('real scans feed the overview and the attendance list; visitors are tagged 
   assert.equal(list.canManage, false);
   assert.deepEqual(list.present.map((p) => [p.name, p.isVisitor, p.homeResidency]), [['Hari Prasad', true, 'Gajuwaka'], ['New Person', false, ''], ['Sita Devi', false, '']]);
   assert.ok(!JSON.stringify(list).includes('9876'), 'no phone numbers in the list');
+  const adminList = ok(await call('getClassAttendance', { sessionId: sid }, 'adm'));
+  assert.ok(adminList.present.every((p) => typeof p.phone === 'string') && adminList.present.some((p) => p.phone.includes('9876')), 'the people who run the residency see mobile numbers');
   fails(await call('getClassAttendance', { sessionId: sid }, 'm2'), 'permission-denied');
   fails(await call('getClassAttendance', { sessionId: 'nope' }, 'm1'), 'not-found');
 });
