@@ -107,6 +107,8 @@ const env = {
   // Shared secret the Vaikuntham app's server sends (X-API-Key) when a member scans a residency QR inside the app.
   integration: {
     appKey: str('APP_INTEGRATION_KEY'),
+    // Where the Vaikuntham app's server lives; FOLK calls it to send push notifications to members' phones.
+    appServerUrl: str('APP_SERVER_URL'),
   },
 
   // Cloudflare R2. Values are kept raw: "missing" checks differ (whitespace-only

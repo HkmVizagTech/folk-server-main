@@ -28,6 +28,8 @@ const server = app.listen(env.port, () => {
     .catch((e) => log.error('[phone-index] build failed:', e.message));
   // Monthly rent bills and reminders (every 6 hours; each reminder is sent once).
   dbReady.then(() => require('./jobs/rentReminders').start());
+  // Weekly class reminders to members, a day and an hour before (needs APP_SERVER_URL to reach the app).
+  dbReady.then(() => require('./jobs/classReminders').start());
 });
 
 // Graceful shutdown: stop accepting connections, let in-flight requests finish.
