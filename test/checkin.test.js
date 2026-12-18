@@ -172,6 +172,8 @@ test('the Vaikuntham app: a new person is created from the app details with no f
   assert.equal(r.status, 'marked');
   const u = (await pool.query("SELECT name, college, extra->>'spiritualGuideName' AS sg FROM users WHERE phone_normalized = '919000044444'")).rows;
   assert.deepEqual(u, [{ name: 'App Boy', college: '', sg: 'Prabhu Das' }]);
+  // the typed guide name is matched to the real FOLK guide, so the member is genuinely theirs (not "needs a guide")
+  assert.equal((await pool.query("SELECT guide_id FROM users WHERE phone_normalized = '919000044444'")).rows[0].guide_id, 'guide1');
   // a second scan is already-marked, and a missing phone is refused
   const again = await svc.submitAppCheckin({ slug: 'vzg-aaaaaa', phone: '9000044444', profile: profileFromApp }, {}, at(SUN, '17:47'));
   assert.equal(again.status, 'already-marked');

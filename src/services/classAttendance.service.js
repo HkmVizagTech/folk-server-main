@@ -18,7 +18,7 @@ const { normalizePhone: digitsToPhone, isValidIndianPhone } = require('../utils/
 // A phone number is typed text: digits with the usual spaces, dashes, brackets and a leading +. Anything else (objects,
 // arrays, SQL, scripts) is not a number at all.
 const normalizePhone = (raw) => (typeof raw === 'string' && /^[+\d\s().-]{6,25}$/.test(raw) ? digitsToPhone(raw) : '');
-const { guideLabel, isGuide, loadGuideDocs } = require('../utils/guideLabel');
+const { guideLabel, isGuide, loadGuideDocs, matchGuideByName } = require('../utils/guideLabel');
 const deviceToken = require('../utils/deviceToken');
 const { checkinState } = require('./classSession.service');
 const otpService = require('./otp.service');
@@ -164,8 +164,16 @@ const cleanProfile = async (p) => {
   return { name, college, studyYear, guide };
 };
 
+/** The app gives the member's guide as a typed name: find that FOLK guide so the member really is theirs. */
+const guideFromName = async (name) => {
+  if (!name) return null;
+  const g = matchGuideByName(name, (await loadGuideDocs(db)).map(snapUser));
+  return g ? { guideId: g.id, guideName: guideLabel(g) || displayName(g), guidePhone: str(g.phone, 20) } : null;
+};
+
 const createGuest = async (phone, p, residency) => {
   const id = guestId(phone);
+  if (!p.guide && p.spiritualGuideName) p = { ...p, guide: await guideFromName(p.spiritualGuideName) };
   const doc = {
     uid: id, name: p.name, phone: `+${phone}`, phoneNormalized: phone, role: 'devotee', stage: 'new',
     college: p.college, studyYear: p.studyYear, center: residency.name || '',
@@ -272,6 +280,11 @@ const submitCheckin = async (data, context, { now = new Date(), trusted = false 
       const sg = trusted ? cleanAppProfile(d.profile).spiritualGuideName : '';
       if (sg && !guideNameOf(user)) await db.collection('users').doc(user.id).update({ spiritualGuideName: sg, updatedAt: ts() });
       if (sg && !guideNameOf(user)) user = { ...user, spiritualGuideName: sg };
+      // No FOLK guide on file but the app names one: link them to that guide.
+      if (!user.guideId && (sg || user.spiritualGuideName)) {
+        const g = await guideFromName(sg || user.spiritualGuideName);
+        if (g) { await db.collection('users').doc(user.id).update({ ...g, updatedAt: ts() }); user = { ...user, ...g }; }
+      }
     } else if (!d.profile) return { status: 'needs-profile', ...publicState(r), guides: await listGuides(residency.id) };
     else {
       user = await createGuest(phone, trusted ? cleanAppProfile(d.profile) : await cleanProfile(d.profile), residency);
