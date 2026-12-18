@@ -4,6 +4,7 @@ const { db } = require('../config/firebase');
 const env = require('../config/env');
 const { hmacSha256Hex, safeEqualStrings } = require('../utils/crypto');
 const { confirmTripSeat, expectedPaiseOf, ts } = require('./payment.service');
+const { paymentDetails } = require('../utils/paymentDetails');
 const log = require('../utils/logger').create('razorpay');
 
 // Apply one webhook event to the payment doc inside a transaction: webhooks
@@ -40,6 +41,7 @@ const applyWebhookEvent = (paymentRef, event, entity) => db.runTransaction(async
       verified: true,
       paymentId: entity.id || null,
       method: entity.method || null,
+      ...paymentDetails(entity),
       capturedAt: ts(),
     }, { merge: true });
     return 'captured';

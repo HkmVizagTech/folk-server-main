@@ -13,7 +13,7 @@ module.exports = {
     t.text('tripId'), t.text('tripRegistrationId'),
     t.text('eventId'), // misnamed: holds the TRIP id for trip payments
     t.text('status', { enum: ['pending', 'completed', 'failed', 'amount_mismatch'] }),
-    t.bool('verified'), t.text('paymentId'), t.text('method'), t.text('verifiedBy'),
+    t.bool('verified'), t.text('paymentId'), t.text('method'), t.text('vpa'), t.text('utr'), t.text('bank'), t.text('verifiedBy'),
     t.ts('capturedAt'), t.ts('failedAt'), t.text('failureReason'), t.jsonb('lastFailedAttempt'),
     t.bigint('paidAmountPaise', { min: 0 }), t.text('paidCurrency'),
     t.ts('createdAt'), t.ts('updatedAt'),
