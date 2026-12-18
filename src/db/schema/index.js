@@ -14,7 +14,7 @@ const FILES = [
   'sadhana_logs', 'sevas', 'seva_registrations', 'trips', 'trip_registrations', 'payments',
   'accommodation_requests', 'hostel_listings', 'hostel_bookings', 'courses', 'enrollments',
   'followups', 'notifications', 'contact_messages', 'broadcasts', 'otp_codes', 'system',
-  'residencies', 'class_sessions', 'class_attendance',
+  'residencies', 'class_sessions', 'class_attendance', 'audit_log',
 ];
 
 // Postgres truncates identifiers at 63 bytes; make long generated names unique instead.

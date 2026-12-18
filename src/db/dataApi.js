@@ -17,6 +17,7 @@ const { HttpsError } = require('../utils/errors');
 const { admin, db, usePostgres } = require('../config/firebase');
 const { NAME_RE, OP, mergeInto, applyUpdate, toJson } = require('./pgstore');
 const { ChangeFeed } = require('./store');
+const audit = require('../services/audit.service');
 const policies = require('./policies');
 
 const MAX_WRITES = 500;
@@ -55,6 +56,7 @@ const loadCtx = async (context) => {
   // this person is allowed to see (see policies.canSeeEvent).
   return {
     uid,
+    name: u ? (u.name || u.fullName || u.displayName || '') : '',
     role: u ? (u.role || null) : null,
     guideId: u ? (u.guideId || null) : null,
     stage: u ? policies.stageOf(u) : null,
@@ -233,6 +235,13 @@ exports.dbCommit = async (data, context) => {
       else if (w.type === 'create') tx.create(ref, toBackend(w.data));
       else if (w.type === 'set') tx.set(ref, toBackend(w.data), w.merge ? { merge: true } : undefined);
       else tx.update(ref, toBackend(w.data));
+    }
+    // Keep who changed what (old and new value) for the admin's edit history.
+    for (const [path, after] of state) {
+      const { collection, id } = parsePath(path);
+      if (!audit.WATCHED[collection]) continue;
+      const entry = audit.entryFor({ actor: ctx, collection, docId: id, before: plain(snaps.get(path)), after });
+      if (entry) tx.create(db.collection('audit_log').doc(), entry);
     }
   });
   if (!usePostgres) touched.forEach(noteChange); // Postgres reports its own writes
