@@ -20,6 +20,12 @@ exports.verifyPayment = async (data, context) => {
   return payments.verifyPayment(uid, asObject(data));
 };
 
+// POST /reconcileTripPayments { tripRegistrationId }
+exports.reconcileTripPayments = async (data, context) => {
+  const uid = await validateAuth(context);
+  return payments.reconcileTripPayments(uid, asObject(data));
+};
+
 // POST /razorpayWebhook: raw HTTP handler, not onCall.
 exports.razorpayWebhook = async (req, res) => {
   const { status, text } = await handleWebhook({
