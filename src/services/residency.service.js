@@ -16,7 +16,7 @@ const { residencyIdsOf, canViewResidency, canManageResidency } = require('../db/
 const { guideLabel, isGuide, loadGuideDocs } = require('../utils/guideLabel');
 const eventCheckin = require('./eventCheckin');
 const sessions = require('./classSession.service');
-const { classesOn, classRules, partsOf, addDays, safeTz, TIME_RE } = require('./classSchedule');
+const { classesOn, classRules, partsOf, addDays, safeTz, TIME_RE, windowOf } = require('./classSchedule');
 
 const FV = () => admin.firestore.FieldValue;
 const ts = () => FV().serverTimestamp();
@@ -513,6 +513,15 @@ const loadSession = async (sessionId) => {
 const getClassAttendance = async (uid, { sessionId }) => {
   const session = await loadSession(sessionId);
   const { manage } = await viewerFor(uid, session.residencyId);
+  // When this class's check-in opens and closes, so the page can say whether it is still taking attendance.
+  let checkin = null;
+  try {
+    const residency = await needResidency(session.residencyId);
+    const tz = safeTz(residency.timezone);
+    const [programs, rows] = await Promise.all([sessions.loadPrograms(session.residencyId), sessions.loadSessions(session.residencyId, session.date)]);
+    const cls = classesOn(session.date, { rules: classRules(programs, session.residencyId), sessions: rows, residencyId: session.residencyId, tz, history: true }).find((c) => c.id === session.id);
+    if (cls) { const w = windowOf(cls, residency); checkin = { opensAt: w.opensAt.toISOString(), closesAt: w.closesAt.toISOString() }; }
+  } catch { /* the list still works without it */ }
   const snap = await db.collection('class_attendance').where('sessionId', '==', sessionId).get();
   const rows = snap.docs.map((d) => d.data());
   const homeIds = [...new Set(rows.map((r) => r.homeResidencyId).filter(Boolean))];
@@ -537,6 +546,7 @@ const getClassAttendance = async (uid, { sessionId }) => {
   const homes = new Map((await Promise.all(homeIds.map((id) => sessions.loadResidency(id)))).filter(Boolean).map((r) => [r.id, r.name]));
   return {
     session: { id: session.id, date: session.date, title: session.title || '', status: session.status },
+    checkin,
     canManage: manage,
     present: rows.map((r) => ({
       userId: r.userId, name: r.name || 'Unnamed', phone: phones.get(r.userId) || '', guideName: r.guideName || guides.get(r.userId) || '', isVisitor: r.isVisitor === true, source: r.source || '', method: r.method || '',
