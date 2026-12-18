@@ -38,3 +38,26 @@ test('a reservation can never exceed the fee, and a settled registration owes no
   assert.equal(nextTripCharge({ ...trip, paid: 40000 }).kind, 'none');
   assert.equal(nextTripCharge({ price: 0, advance: 0, seats: 2, paid: 0 }).amount, 0);
 });
+
+test('a member can pay any amount from the reservation up to the balance', () => {
+  const t = { price: 5000, advance: 500, seats: 1 };
+  const c = nextTripCharge({ ...t, paid: 0, amount: 2000 });
+  assert.equal(c.amount, 2000);
+  assert.equal(c.kind, 'reservation');
+  assert.equal(nextTripCharge({ ...t, paid: 0, amount: 5000 }).kind, 'full');
+  assert.throws(() => nextTripCharge({ ...t, paid: 0, amount: 300 }), /least you can pay now is ₹500/);
+  assert.throws(() => nextTripCharge({ ...t, paid: 0, amount: 5001 }), /only owe/);
+  assert.throws(() => nextTripCharge({ ...t, paid: 0, amount: 10.5 }), /whole rupee/);
+  assert.throws(() => nextTripCharge({ ...t, paid: 0, amount: -5 }), /whole rupee/);
+});
+
+test('every payment is at least the reservation (or the whole rest if that is smaller) and at most the balance', () => {
+  const t = { price: 5000, advance: 500, seats: 1 };
+  assert.equal(nextTripCharge({ ...t, paid: 2000, amount: 500 }).kind, 'part');
+  assert.equal(nextTripCharge({ ...t, paid: 2000, amount: 3000 }).kind, 'balance');
+  assert.throws(() => nextTripCharge({ ...t, paid: 2000, amount: 499 }), /least you can pay now is ₹500/);
+  assert.throws(() => nextTripCharge({ ...t, paid: 2000, amount: 3001 }), /only owe/);
+  assert.equal(nextTripCharge({ ...t, paid: 4800, amount: 200 }).amount, 200); // the last bit below the reservation
+  assert.throws(() => nextTripCharge({ ...t, paid: 4800, amount: 100 }), /least/);
+  assert.equal(nextTripCharge({ ...t, paid: 500 }).amount, 4500); // no amount keeps the old behaviour
+});

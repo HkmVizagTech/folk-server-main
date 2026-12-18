@@ -9,7 +9,9 @@ const log = require('../utils/logger').create('razorpay');
 const { keyId: KEY_ID, keySecret: KEY_SECRET } = env.razorpay;
 const ts = () => admin.firestore.FieldValue.serverTimestamp();
 
+let testClient = null;
 const getRazorpay = () => {
+  if (testClient) return testClient;
   if (!KEY_ID || !KEY_SECRET) {
     throw new Error('RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET env vars are required to process payments.');
   }
@@ -35,11 +37,20 @@ const expectedPaiseOf = (payment) =>
  *   - `full: true` any time   -> the whole remaining balance
  * Pure, so it is unit-tested.
  */
-const nextTripCharge = ({ price, advance, seats, paid = 0, full = false }) => {
+const nextTripCharge = ({ price, advance, seats, paid = 0, full = false, amount }) => {
   const total = price * seats;
   const reservation = advance > 0 ? Math.min(advance * seats, total) : total;
   const due = Math.max(0, total - paid);
   if (!(due > 0)) return { amount: 0, kind: 'none', total, due: 0, paid };
+  if (amount !== undefined && amount !== null && !full) {
+    // The member chose how much to pay now. Checked here, never trusted from the browser.
+    const a = Number(amount);
+    if (!Number.isInteger(a) || a <= 0) throw new Error('Enter a whole rupee amount.');
+    if (a > due) throw new Error(`You only owe ₹${due.toLocaleString('en-IN')}. Please enter that or less.`);
+    const floor = paid >= reservation ? Math.min(due, reservation) : reservation - paid;
+    if (a < floor) throw new Error(`The least you can pay now is ₹${floor.toLocaleString('en-IN')}.`);
+    return { amount: a, kind: a >= due ? (paid > 0 ? 'balance' : 'full') : paid >= reservation ? 'part' : 'reservation', total, due, paid };
+  }
   if (full || paid >= reservation) return { amount: due, kind: paid > 0 ? 'balance' : 'full', total, due, paid };
   return { amount: reservation - paid, kind: reservation >= total ? 'full' : 'reservation', total, due, paid };
 };
@@ -48,7 +59,7 @@ const nextTripCharge = ({ price, advance, seats, paid = 0, full = false }) => {
 // own price - never from a number the browser sent. Mirrors TripDetail.jsx:
 //   total  = price x seats
 //   payNow = advance x seats (capped at total) when an advance is set, else total
-const computeTripAmount = async (uid, tripRegistrationId, full = false) => {
+const computeTripAmount = async (uid, tripRegistrationId, full = false, custom) => {
   if (typeof tripRegistrationId !== 'string' || !tripRegistrationId.trim() || tripRegistrationId.includes('/')) {
     throw new Error('Invalid trip registration.');
   }
@@ -93,7 +104,7 @@ const computeTripAmount = async (uid, tripRegistrationId, full = false) => {
   const price = Number(trip.price) || 0;
   const advance = Number(trip.advanceAmount) || 0;
   const cash = reg.cashCollected === true ? (Number(reg.cashAmount) > 0 ? Number(reg.cashAmount) : price * seats) : 0;
-  const charge = nextTripCharge({ price, advance, seats, paid: online + cash, full });
+  const charge = nextTripCharge({ price, advance, seats, paid: online + cash, full, amount: custom });
   const payNow = charge.amount;
   if (!Number.isFinite(payNow) || payNow <= 0) {
     throw new Error(charge.total > 0 ? 'This registration is already paid in full.' : 'There is nothing to pay online for this yatra.');
@@ -124,7 +135,7 @@ const createOrder = async (uid, data) => {
   let trip = null;
   if (data.tripRegistrationId !== undefined && data.tripRegistrationId !== null) {
     // Trip seat: the server sets the price. Any `amount` the client sent is ignored.
-    trip = await computeTripAmount(uid, data.tripRegistrationId, data.full === true);
+    trip = await computeTripAmount(uid, data.tripRegistrationId, data.full === true, data.amount);
     amount = trip.amount;
   } else {
     amount = data.amount;
@@ -204,31 +215,56 @@ const verifyPayment = async (uid, { orderId, paymentId, signature }) => {
   if (current.status === 'completed' && current.verified === true) return { status: 'completed' };
 
   const rzp = getRazorpay();
-  let payment = await rzp.payments.fetch(paymentId);
+  const payment = await rzp.payments.fetch(paymentId);
+  await settleCapturedPayment(paymentRef, current, orderId, payment, 'checkout');
+  return { status: 'completed' };
+};
+
+/**
+ * Check one fetched Razorpay payment against the order we created (same order, right amount, INR), capture it if it
+ * is only authorized, then mark it completed and confirm the seat. Shared by the checkout callback and by reconcile.
+ */
+const settleCapturedPayment = async (paymentRef, current, orderId, payment, by) => {
+  const rzp = getRazorpay();
+  const paymentId = payment.id;
   const expectedPaise = expectedPaiseOf(current);
   if (payment.order_id !== orderId) throw new Error('This payment belongs to a different order.');
   if (Number(payment.amount) !== expectedPaise || String(payment.currency).toUpperCase() !== 'INR') {
     await paymentRef.set({ status: 'amount_mismatch', verified: false, paymentId, paidAmountPaise: Number(payment.amount) || null }, { merge: true });
     throw new Error('The amount paid does not match this booking. The team will review it.');
   }
-  if (payment.status === 'authorized') {
-    payment = await rzp.payments.capture(paymentId, expectedPaise, 'INR');
-  }
+  if (payment.status === 'authorized') payment = await rzp.payments.capture(paymentId, expectedPaise, 'INR');
   if (payment.status !== 'captured') {
     throw new Error(`Payment is ${payment.status}. If money was deducted, it will be refunded automatically by Razorpay.`);
   }
-
   await paymentRef.set({
-    status: 'completed',
-    verified: true,
-    paymentId,
-    method: payment.method || null,
-    verifiedBy: 'checkout',
-    capturedAt: ts(),
+    status: 'completed', verified: true, paymentId, method: payment.method || null, verifiedBy: by, capturedAt: ts(),
   }, { merge: true });
   await confirmTripSeat(current);
-  log.info(`verified payment ${paymentId} for order ${orderId}`);
-  return { status: 'completed' };
+  log.info(`settled payment ${paymentId} for order ${paymentRef.id} (${by})`);
 };
 
-module.exports = { nextTripCharge, createOrder, getPaymentConfig, verifyPayment, confirmTripSeat, expectedPaiseOf, ts };
+/**
+ * Safety net for a checkout that never reported back: the browser was closed or sent to a UPI app, the tab was
+ * reloaded, the phone lost network. Asks Razorpay what happened to this member's unsettled orders for the registration
+ * and settles any that were really paid. Never trusts the browser: money is checked at Razorpay.
+ */
+const reconcileTripPayments = async (uid, { tripRegistrationId } = {}) => {
+  if (typeof tripRegistrationId !== 'string' || !tripRegistrationId || tripRegistrationId.includes('/')) throw new Error('Invalid trip registration.');
+  if (!KEY_SECRET && !testClient) return { settled: 0, pending: 0 };
+  const snap = await db.collection('payments').where('tripRegistrationId', '==', tripRegistrationId).get();
+  const open = snap.docs.filter((d) => d.data().userId === uid && ['pending', 'failed'].includes(d.data().status)).slice(0, 6);
+  let settled = 0;
+  for (const d of open) {
+    try {
+      const list = await getRazorpay().orders.fetchPayments(d.id);
+      const hit = (list.items || []).find((p) => p.status === 'captured' || p.status === 'authorized');
+      if (!hit) continue;
+      await settleCapturedPayment(db.collection('payments').doc(d.id), d.data(), d.id, hit, 'reconcile');
+      settled += 1;
+    } catch (e) { log.error(`reconcile ${d.id}: ${e.message}`); }
+  }
+  return { settled, pending: open.length - settled };
+};
+
+module.exports = { reconcileTripPayments, setRazorpayForTests: (c) => { testClient = c; }, nextTripCharge, createOrder, getPaymentConfig, verifyPayment, confirmTripSeat, expectedPaiseOf, ts };

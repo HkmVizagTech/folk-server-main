@@ -28,7 +28,8 @@ const ledgerOf = async (reg, trip) => {
   const c = nextTripCharge({ price, advance, seats, paid });
   const reservation = advance > 0 ? Math.min(advance * seats, c.total) : c.total;
   const state = c.total > 0 && c.due <= 0 ? 'paid' : paid > 0 ? 'part' : 'unpaid';
-  return { seats, total: c.total, reservation, paid, due: c.due, state };
+  const minNext = c.due <= 0 ? 0 : paid >= reservation ? Math.min(c.due, reservation) : reservation - paid;
+  return { seats, total: c.total, reservation, paid, due: c.due, state, minNext, maxNext: c.due, onlineEnabled: !(trip && trip.onlinePaymentEnabled === false) };
 };
 
 const STAFF = ['admin', 'folks_head'];
