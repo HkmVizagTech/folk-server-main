@@ -5,6 +5,7 @@ const { HttpsError } = require('../utils/errors');
 const { nextTripCharge } = require('./payment.service');
 const { unitPrice, tierOf, tiersOf } = require('../utils/tripPrice');
 const { residencyIdsOf } = require('../db/policies');
+const audit = require('./audit.service');
 
 /**
  * Money per yatra registration: what the fee is, what was received (verified online payments plus cash staff
@@ -119,7 +120,7 @@ const setTripTier = async (uid, { registrationId, tier }) => {
   const chosen = trip.exists ? tiersOf(trip.data()).find((t) => t.id === tier) : null;
   if (!chosen) throw new HttpsError('invalid-argument', 'That category is not on this yatra');
   const seats = Number(reg.data().seats) || 1;
-  await ref.update({ tier: chosen.id, amountDue: chosen.price * seats, updatedAt: new Date().toISOString() });
+  await audit.auditedUpdate(uid, 'trip_registrations', registrationId, { tier: chosen.id, amountDue: chosen.price * seats, updatedAt: new Date().toISOString() });
   return { ok: true, tier: chosen.label, total: chosen.price * seats };
 };
 

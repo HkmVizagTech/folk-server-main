@@ -14,6 +14,7 @@ const { db, admin } = require('../config/firebase');
 const { HttpsError } = require('../utils/errors');
 const { residencyIdsOf, canViewResidency, canManageResidency } = require('../db/policies');
 const { guideLabel, isGuide, loadGuideDocs } = require('../utils/guideLabel');
+const audit = require('./audit.service');
 const eventCheckin = require('./eventCheckin');
 const sessions = require('./classSession.service');
 const { classesOn, classRules, partsOf, addDays, safeTz, TIME_RE, windowOf } = require('./classSchedule');
@@ -117,7 +118,7 @@ const saveResidency = async (uid, d) => {
 
   if (d.id) {
     await needResidency(d.id);
-    await db.collection('residencies').doc(d.id).update({ ...fields, updatedAt: ts() });
+    await audit.auditedUpdate(uid, 'residencies', d.id, { ...fields, updatedAt: ts() });
     return { success: true, residencyId: d.id };
   }
   for (let attempt = 0; attempt < 5; attempt += 1) {
@@ -235,7 +236,7 @@ const rotateResidencySlug = async (uid, { residencyId }) => {
   const r = await needResidency(residencyId);
   const slug = sessions.generateSlug();
   const aliases = [...new Set([...(Array.isArray(r.slugAliases) ? r.slugAliases : []), r.slug])].slice(-20);
-  await db.collection('residencies').doc(residencyId).update({ slug, slugAliases: aliases, updatedAt: ts() });
+  await audit.auditedUpdate(uid, 'residencies', residencyId, { slug, slugAliases: aliases, updatedAt: ts() });
   return { success: true, slug };
 };
 
@@ -398,7 +399,7 @@ const setAttendancePaused = async (uid, { residencyId, paused }) => {
   const { manage } = await viewerFor(uid, residencyId);
   if (!manage) throw new HttpsError('permission-denied', 'You cannot change attendance here');
   await needResidency(residencyId);
-  await db.collection('residencies').doc(residencyId).update({ attendancePaused: paused === true, updatedAt: ts() });
+  await audit.auditedUpdate(uid, 'residencies', residencyId, { attendancePaused: paused === true, updatedAt: ts() });
   return { success: true, paused: paused === true };
 };
 
@@ -410,7 +411,7 @@ const setJoinOpen = async (uid, { residencyId, open }) => {
   const { manage } = await viewerFor(uid, residencyId);
   if (!manage) throw new HttpsError('permission-denied', 'You cannot change this residency');
   await needResidency(residencyId);
-  await db.collection('residencies').doc(residencyId).update({ joinOpen: open !== false, updatedAt: ts() });
+  await audit.auditedUpdate(uid, 'residencies', residencyId, { joinOpen: open !== false, updatedAt: ts() });
   return { success: true, joinOpen: open !== false };
 };
 
@@ -655,7 +656,7 @@ const saveClassRule = async (uid, d) => {
     const ref = db.collection('weekly_programs').doc(String(d.id));
     const cur = await ref.get();
     if (!cur.exists || cur.data().residencyId !== d.residencyId || cur.data().kind !== 'class') throw new HttpsError('not-found', 'Class rule not found');
-    await ref.update(doc);
+    await audit.auditedUpdate(uid, 'weekly_programs', ref.id, doc);
     return { success: true, ruleId: ref.id };
   }
   const ref = db.collection('weekly_programs').doc();
