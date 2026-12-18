@@ -63,14 +63,14 @@ const findUidByPhone = async (phone) => {
   }
 
   const [[uid, profile]] = [...candidates.entries()];
-  // A FOLK guide can sign in with their mobile OTP only when an ADMIN switched `phoneLogin` on for that profile (guides set
-  // up by the team have a number the team typed in). The admin role never signs in by an unverified profile phone.
-  const guideAllowed = profile.role === 'folks_head' && profile.phoneLogin === true;
+  // A FOLK guide can sign in with their mobile OTP unless an ADMIN switched `phoneLogin` off for that profile (guides set
+  // up by the team have a number the team typed in; a second profile claiming the number makes the login refuse above). The admin role never signs in by an unverified profile phone.
+  const guideAllowed = profile.role === 'folks_head' && profile.phoneLogin !== false;
   if (ELEVATED_ROLES.includes(profile.role) && !guideAllowed) {
     log.warn(`Refused phone login into elevated account ${uid} (${profile.role}) via profile phone.`);
     const e = new Error(profile.role === 'admin'
       ? 'Staff accounts can\'t sign in with a phone number. Admins sign in at folkvizag.org/admin with the username and password.'
-      : 'Staff accounts can\'t sign in with a phone number here. Please sign in with your email, or ask an admin to turn on mobile sign-in for you.');
+      : 'Staff accounts can\'t sign in with a phone number here. Please sign in with your email, or ask an admin to turn mobile sign-in back on for you.');
     e.refusal = true;
     throw e;
   }

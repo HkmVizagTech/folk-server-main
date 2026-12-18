@@ -54,7 +54,8 @@ before(async () => {
 
   const put = (c, id, d) => appDb.collection(c).doc(id).set(d);
   await put('users', 'manual_g1', { uid: 'manual_g1', name: 'Gopeshwara Dasa', role: 'folks_head', phone: '+919963082108', phoneNormalized: '919963082108', phoneLogin: true });
-  await put('users', 'manual_g2', { uid: 'manual_g2', name: 'No Switch', role: 'folks_head', phone: '+919000000002', phoneNormalized: '919000000002' });
+  await put('users', 'manual_g2', { uid: 'manual_g2', name: 'No Switch', role: 'folks_head', phone: '+919000000002', phoneNormalized: '919000000002', phoneLogin: false });
+  await put('users', 'manual_g5', { uid: 'manual_g5', name: 'Default On', role: 'folks_head', phone: '+919000000005', phoneNormalized: '919000000005' });
   await put('users', 'adm1', { uid: 'adm1', name: 'Owner', role: 'admin', phone: '+919000000003', phoneNormalized: '919000000003', phoneLogin: true });
   await put('users', 'm9', { uid: 'm9', name: 'Member', role: 'devotee', phone: '+919000000004', phoneNormalized: '919000000004' });
 });
@@ -69,6 +70,7 @@ test('a FOLK guide the admin enabled signs in with their mobile; others on staff
   const { findUidByPhone } = require('../src/services/phoneAuth.service');
   assert.deepEqual(await findUidByPhone('919963082108'), { uid: 'manual_g1' });
   await assert.rejects(findUidByPhone('919000000002'), /Staff accounts/);
+  assert.deepEqual(await findUidByPhone('919000000005'), { uid: 'manual_g5' }); // a guide signs in by mobile unless an admin turned it off
   await assert.rejects(findUidByPhone('919000000003'), /Staff accounts/); // never the admin role
   assert.deepEqual(await findUidByPhone('919000000004'), { uid: 'm9' });
 });
