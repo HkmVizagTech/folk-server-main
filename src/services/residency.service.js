@@ -739,6 +739,53 @@ const getMemberProfile = async (uid, { memberId, now = new Date() }) => {
  * recent FOLK class and how many classes they came to in the last 8 weeks. A guide sees only the people they guide;
  * an admin may look at any guide.
  */
+/**
+ * "How was the last class?" for the dashboard: for each residency the viewer runs (an admin: all), the most recent class
+ * that has started, how many FOLK members came (visitors from other residencies counted separately), and, for a guide,
+ * how many of THEIR members were there. Names and numbers stay in the residency's own attendance page.
+ */
+const getLastClassSummary = async (uid, { now = new Date() } = {}) => {
+  const who = await loadViewer(uid);
+  if (!who || (who.role !== 'admin' && who.role !== 'folks_head')) throw new HttpsError('permission-denied', 'Only an admin or a FOLK guide can see this');
+  const ids = who.role === 'admin' ? null : residencyIdsOf(who);
+  if (ids && !ids.length) return { residencies: [] };
+  const resSnap = await db.collection('residencies').get();
+  const mineSnap = await db.collection('users').where('guideId', '==', uid).get();
+  const myIds = new Set(mineSnap.docs.map((d) => d.id).filter((id) => id !== uid));
+  const since = new Date(now.getTime() - COUNT_WINDOW_DAYS * 24 * 3600 * 1000).toISOString();
+  const out = [];
+  for (const d of resSnap.docs) {
+    if (ids && !ids.includes(d.id)) continue;
+    const residency = { id: d.id, ...d.data() };
+    const tz = safeTz(residency.timezone);
+    const today = partsOf(now, tz).date;
+    const [programs, sessionRows, attSnap] = await Promise.all([
+      sessions.loadPrograms(d.id),
+      sessions.loadSessions(d.id, addDays(today, -COUNT_WINDOW_DAYS)),
+      db.collection('class_attendance').where('residencyId', '==', d.id).where('markedAt', '>=', since).get(),
+    ]);
+    const ctx = { rules: classRules(programs, d.id), sessions: sessionRows, residencyId: d.id, tz, history: true };
+    let last = null;
+    for (let i = 0; i <= 60 && !last; i += 1) {
+      const started = classesOn(addDays(today, -i), ctx).filter((c) => c.status === 'scheduled' && c.startsAt <= now).sort((a, b) => b.startsAt - a.startsAt);
+      if (started.length) last = started[0];
+    }
+    const base = { id: d.id, name: residency.name || '', kind: residency.kind === 'classroom' ? 'classroom' : 'residency' };
+    if (!last) { out.push({ ...base, last: null }); continue; }
+    const rows = attSnap.docs.map((x) => x.data()).filter((r) => r.sessionId === last.id);
+    out.push({
+      ...base,
+      last: {
+        sessionId: last.id, date: last.date, title: last.title || '', startsAt: last.startsAt.toISOString(),
+        present: rows.length, visitors: rows.filter((r) => r.isVisitor).length, newMembers: rows.filter((r) => r.source === 'new-member').length,
+        mine: myIds.size ? { attended: rows.filter((r) => myIds.has(r.userId)).length, total: myIds.size } : null,
+      },
+    });
+  }
+  out.sort((a, b) => String((b.last && b.last.startsAt) || '').localeCompare(String((a.last && a.last.startsAt) || '')) || a.name.localeCompare(b.name));
+  return { residencies: out };
+};
+
 const getMembersClassActivity = async (uid, { guideId, now = new Date() } = {}) => {
   const who = await loadViewer(uid);
   if (!who || (who.role !== 'admin' && who.role !== 'folks_head')) throw new HttpsError('permission-denied', 'Only a FOLK guide or an admin can see this');
@@ -763,7 +810,7 @@ const getMembersClassActivity = async (uid, { guideId, now = new Date() } = {}) 
 };
 
 module.exports = {
-  getMembersClassActivity, getMemberProfile, getEventAttendance, listPublicResidencies, saveResidency, assignResidency, setResidencyGuides, setGuideResidencies, listGuides, listMyResidencies, listResidencyOptions, setAttendancePaused, setJoinOpen, listResidencies, getResidencyOverview, getResidencyMembers, getClassAttendance,
+  getLastClassSummary, getMembersClassActivity, getMemberProfile, getEventAttendance, listPublicResidencies, saveResidency, assignResidency, setResidencyGuides, setGuideResidencies, listGuides, listMyResidencies, listResidencyOptions, setAttendancePaused, setJoinOpen, listResidencies, getResidencyOverview, getResidencyMembers, getClassAttendance,
   markClassAttendanceManual, removeClassAttendance, ensureClassSession, saveClassRule, deleteClassRule,
   rotateResidencySlug, exportClassAttendance,
 };

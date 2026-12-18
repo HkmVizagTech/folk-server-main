@@ -18,6 +18,7 @@ module.exports = {
   setGuideResidencies: authed(residency.setGuideResidencies),
   listGuides: authed((uid) => residency.listGuides(uid)),
   listMyResidencies: authed((uid) => residency.listMyResidencies(uid)),
+  getLastClassSummary: authed((uid) => residency.getLastClassSummary(uid)),
   setAttendancePaused: authed((uid, data) => residency.setAttendancePaused(uid, data)),
   setJoinOpen: authed((uid, data) => residency.setJoinOpen(uid, data)),
   listResidencyOptions: authed((uid) => residency.listResidencyOptions(uid)),
