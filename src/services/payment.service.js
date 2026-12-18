@@ -4,6 +4,7 @@ const Razorpay = require('razorpay');
 const { db, admin } = require('../config/firebase');
 const env = require('../config/env');
 const { hmacSha256Hex, safeEqualStrings } = require('../utils/crypto');
+const { unitPrice } = require('../utils/tripPrice');
 const log = require('../utils/logger').create('razorpay');
 
 const { keyId: KEY_ID, keySecret: KEY_SECRET } = env.razorpay;
@@ -101,7 +102,7 @@ const computeTripAmount = async (uid, tripRegistrationId, full = false, custom) 
   if (!Number.isInteger(seats) || seats < 1 || seats > 20) {
     throw new Error('This registration has an invalid number of seats.');
   }
-  const price = Number(trip.price) || 0;
+  const price = unitPrice(trip, reg);
   const advance = Number(trip.advanceAmount) || 0;
   const cash = reg.cashCollected === true ? (Number(reg.cashAmount) > 0 ? Number(reg.cashAmount) : price * seats) : 0;
   const charge = nextTripCharge({ price, advance, seats, paid: online + cash, full, amount: custom });
