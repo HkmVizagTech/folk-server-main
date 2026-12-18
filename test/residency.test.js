@@ -260,3 +260,29 @@ test('the member profile gathers japa, classes, yatras, volunteer seva and stays
   await assert.rejects(svc.getMemberProfile('pg2', { memberId: 'pm1' }), /not in your/);
   assert.equal((await svc.getMemberProfile('adm', { memberId: 'pm1' })).member.name, 'Profile Member');
 });
+
+test('last class summary: each residency\'s latest class with how many FOLK members came, and a guide\'s own members', async () => {
+  const svc = require('../src/services/residency.service');
+  const adm = await svc.getLastClassSummary('adm');
+  assert.ok(Array.isArray(adm.residencies) && adm.residencies.length > 0);
+  for (const r of adm.residencies) assert.ok(r.last === null || (typeof r.last.present === 'number' && r.last.sessionId && r.last.date));
+  // a guide with no residency sees an empty list; a plain member is refused
+  assert.deepEqual((await svc.getLastClassSummary('pg2')).residencies, []);
+  await assert.rejects(svc.getLastClassSummary('pm1'), /Only an admin or a FOLK guide/);
+});
+
+test('last class summary counts who came to the latest class, and how many of the guide\'s own members', async () => {
+  const svc = require('../src/services/residency.service');
+  await appDb.collection('residencies').doc('ls1').set({ name: 'Summary Home', slug: 'vzg-sum111', timezone: 'Asia/Kolkata', active: true });
+  await appDb.collection('weekly_programs').doc('lp1').set({ title: 'Thursday class', kind: 'class', residencyId: 'ls1', day: 4, time: '18:00', active: true });
+  await appDb.collection('users').doc('pg1').update({ managedResidencyIds: ['ls1'] });
+  const sid = 'ls1_2026-12-17_lp1';
+  const mk = (userId, extra = {}) => appDb.collection('class_attendance').doc(`${sid}_${userId}`).set({ sessionId: sid, residencyId: 'ls1', userId, name: userId, markedAt: '2026-12-17T12:45:00.000Z', ...extra });
+  await mk('pm1'); await mk('someoneelse', { isVisitor: true }); await mk('another');
+  const now = new Date('2026-12-18T05:00:00Z'); // Friday morning
+  const adm = (await svc.getLastClassSummary('adm', { now })).residencies.find((r) => r.id === 'ls1');
+  assert.equal(adm.last.date, '2026-12-17'); assert.equal(adm.last.present, 3); assert.equal(adm.last.visitors, 1);
+  const g = (await svc.getLastClassSummary('pg1', { now })).residencies;
+  assert.deepEqual(g.map((r) => r.id), ['ls1']);   // a guide sees only the residency they run
+  assert.deepEqual(g[0].last.mine, { attended: 1, total: 1 });   // pm1 is pg1's member and came
+});
