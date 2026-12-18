@@ -97,3 +97,23 @@ test('the amount cannot exceed the balance, and paying the balance settles the y
   assert.deepEqual([d.due, d.state], [0, 'paid']);
   assert.notEqual((await call('createOrder', { tripRegistrationId: 'r1', amount: 100 }, 'm1')).status, 200);
 });
+
+test('price categories: a student and a working member pay different totals, and only an admin can move a member', async () => {
+  const put = (c, id, d) => appDb.collection(c).doc(id).set(d);
+  await put('users', 'adm', { uid: 'adm', name: 'Admin', role: 'admin' });
+  await put('users', 'm3', { uid: 'm3', name: 'Work', role: 'devotee' });
+  await put('trips', 't2', { title: 'Tiered', price: 6500, advanceAmount: 1000, onlinePaymentEnabled: true,
+    priceTiers: [{ id: 'student', label: 'Student', price: 6500 }, { id: 'working', label: 'Working professional', price: 11000 }] });
+  await put('trip_registrations', 'rs', { userId: 'm2', tripId: 't2', seats: 1, status: 'pending', tier: 'student', amountDue: 6500 });
+  await put('trip_registrations', 'rw', { userId: 'm3', tripId: 't2', seats: 2, status: 'pending', tier: 'working', amountDue: 22000 });
+  const s = (await dues('m2')).items[0]; const w = (await dues('m3')).items[0];
+  assert.deepEqual([s.total, s.due, s.tier], [6500, 6500, 'Student']);
+  assert.deepEqual([w.total, w.reservation, w.due, w.tier], [22000, 2000, 22000, 'Working professional']);
+  const order = ok(await call('createOrder', { tripRegistrationId: 'rw', full: true }, 'm3'));
+  assert.equal(order.amount, 2200000);
+  assert.notEqual((await call('setTripTier', { registrationId: 'rs', tier: 'working' }, 'm2')).status, 200);
+  assert.notEqual((await call('setTripTier', { registrationId: 'rs', tier: 'bogus' }, 'adm')).status, 200);
+  ok(await call('setTripTier', { registrationId: 'rs', tier: 'working' }, 'adm'));
+  assert.equal((await dues('m2')).items[0].total, 11000);
+  assert.equal((await appDb.collection('trip_registrations').doc('rs').get()).data().amountDue, 11000);
+});

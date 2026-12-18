@@ -3,6 +3,7 @@
 const { db } = require('../config/firebase');
 const { HttpsError } = require('../utils/errors');
 const { nextTripCharge } = require('./payment.service');
+const { unitPrice, tierOf, tiersOf } = require('../utils/tripPrice');
 const { residencyIdsOf } = require('../db/policies');
 
 /**
@@ -12,7 +13,8 @@ const { residencyIdsOf } = require('../db/policies');
  */
 const ledgerOf = async (reg, trip) => {
   const seats = Number(reg.seats) || 1;
-  const price = Number(trip && trip.price) || 0;
+  const price = unitPrice(trip, reg);
+  const tierLabel = (tierOf(trip, reg) || {}).label || '';
   const advance = Number(trip && trip.advanceAmount) || 0;
   const regId = reg.id;
   const paidSnap = await db.collection('payments').where('tripRegistrationId', '==', regId).get();
@@ -29,7 +31,7 @@ const ledgerOf = async (reg, trip) => {
   const reservation = advance > 0 ? Math.min(advance * seats, c.total) : c.total;
   const state = c.total > 0 && c.due <= 0 ? 'paid' : paid > 0 ? 'part' : 'unpaid';
   const minNext = c.due <= 0 ? 0 : paid >= reservation ? Math.min(c.due, reservation) : reservation - paid;
-  return { seats, total: c.total, reservation, paid, due: c.due, state, minNext, maxNext: c.due, onlineEnabled: !(trip && trip.onlinePaymentEnabled === false) };
+  return { seats, tier: tierLabel, tierId: (tierOf(trip, reg) || {}).id || '', unitPrice: price, total: c.total, reservation, paid, due: c.due, state, minNext, maxNext: c.due, onlineEnabled: !(trip && trip.onlinePaymentEnabled === false) };
 };
 
 const STAFF = ['admin', 'folks_head'];
@@ -92,7 +94,7 @@ const getTripDues = async (uid, { tripId }) => {
   rows.sort((a, b) => b.due - a.due || a.name.localeCompare(b.name));
   const sum = (f) => rows.reduce((n, r) => n + f(r), 0);
   return {
-    trip: { id: tripId, title: trip.title || '', price: Number(trip.price) || 0, advanceAmount: Number(trip.advanceAmount) || 0, balanceDueDate: trip.balanceDueDate ? String(trip.balanceDueDate).slice(0, 10) : '', capacity: Number(trip.capacity) || 0 },
+    trip: { id: tripId, title: trip.title || '', priceTiers: tiersOf(trip), price: Number(trip.price) || 0, advanceAmount: Number(trip.advanceAmount) || 0, balanceDueDate: trip.balanceDueDate ? String(trip.balanceDueDate).slice(0, 10) : '', capacity: Number(trip.capacity) || 0 },
     scope: me.role === 'admin' ? 'all' : 'mine',
     summary: {
       registrations: rows.length, seats: sum((r) => r.seats), paidInFull: rows.filter((r) => r.state === 'paid').length,
@@ -104,4 +106,21 @@ const getTripDues = async (uid, { tripId }) => {
   };
 };
 
-module.exports = { getMyTripDues, getTripDues, ledgerOf };
+/** Admin only: move a registration to another price category. The new total follows from the trip's own price list. */
+const setTripTier = async (uid, { registrationId, tier }) => {
+  if (!uid) throw new HttpsError('unauthenticated', 'Please login first');
+  const me = await db.collection('users').doc(uid).get();
+  if (!me.exists || me.data().role !== 'admin') throw new HttpsError('permission-denied', 'Only an admin can change the category');
+  if (typeof registrationId !== 'string' || !registrationId || registrationId.includes('/')) throw new HttpsError('invalid-argument', 'Choose a registration');
+  const ref = db.collection('trip_registrations').doc(registrationId);
+  const reg = await ref.get();
+  if (!reg.exists) throw new HttpsError('not-found', 'Registration not found');
+  const trip = await db.collection('trips').doc(String(reg.data().tripId)).get();
+  const chosen = trip.exists ? tiersOf(trip.data()).find((t) => t.id === tier) : null;
+  if (!chosen) throw new HttpsError('invalid-argument', 'That category is not on this yatra');
+  const seats = Number(reg.data().seats) || 1;
+  await ref.update({ tier: chosen.id, amountDue: chosen.price * seats, updatedAt: new Date().toISOString() });
+  return { ok: true, tier: chosen.label, total: chosen.price * seats };
+};
+
+module.exports = { getMyTripDues, getTripDues, ledgerOf, setTripTier };
