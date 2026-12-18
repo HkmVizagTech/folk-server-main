@@ -198,6 +198,8 @@ test('a member under another guide can scan this class; the residency guide sees
   const list = ok(await call('getClassAttendance', { sessionId: sid }, 'guide1'));
   const m2 = list.present.find((p) => p.userId === 'm2');
   assert.ok(m2, 'listed on guide1 class');
+  assert.equal(list.checkin.closesAt, ist('2026-08-17', '01:00').toISOString(), 'no end time: check-in closes at 1 AM, so the page can say Live until then');
+  assert.equal(list.checkin.opensAt, ist(SUN, '16:30').toISOString());
   assert.equal(m2.name, 'Hari Prasad'); assert.equal(m2.phone, '9876522222');
   assert.ok(m2.markedAt); assert.equal(m2.isVisitor, true);
   assert.match(m2.guideName, /Anand/);   // shown under the guide they belong to
