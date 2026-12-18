@@ -19,4 +19,18 @@ const loadGuideDocs = async (db) => {
   return [...a.docs, ...b.docs.filter((d) => isGuide(d.data()))];
 };
 
-module.exports = { guideLabel, isGuide, loadGuideDocs };
+const norm = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+
+/**
+ * The FOLK guide a typed name refers to ("Keshav Kripa Dasa", or the label "KKRD · Keshav Kripa Dasa"): one guide whose
+ * name or code matches exactly (ignoring case and spacing). Null when nobody, or more than one, matches.
+ * `guides` are profiles ({ id, ...data }).
+ */
+const matchGuideByName = (name, guides) => {
+  const want = norm(name);
+  if (!want) return null;
+  const hits = guides.filter((g) => norm(g.name || g.fullName || g.displayName) === want || norm(guideLabel(g)) === want || (g.guideCode && norm(g.guideCode) === want));
+  return hits.length === 1 ? hits[0] : null;
+};
+
+module.exports = { guideLabel, isGuide, loadGuideDocs, matchGuideByName };
