@@ -5,6 +5,7 @@ const { db, admin } = require('../config/firebase');
 const env = require('../config/env');
 const { hmacSha256Hex, safeEqualStrings } = require('../utils/crypto');
 const { unitPrice } = require('../utils/tripPrice');
+const { paymentDetails } = require('../utils/paymentDetails');
 const log = require('../utils/logger').create('razorpay');
 
 const { keyId: KEY_ID, keySecret: KEY_SECRET } = env.razorpay;
@@ -239,7 +240,7 @@ const settleCapturedPayment = async (paymentRef, current, orderId, payment, by) 
     throw new Error(`Payment is ${payment.status}. If money was deducted, it will be refunded automatically by Razorpay.`);
   }
   await paymentRef.set({
-    status: 'completed', verified: true, paymentId, method: payment.method || null, verifiedBy: by, capturedAt: ts(),
+    status: 'completed', verified: true, paymentId, method: payment.method || null, ...paymentDetails(payment), verifiedBy: by, capturedAt: ts(),
   }, { merge: true });
   await confirmTripSeat(current);
   log.info(`settled payment ${paymentId} for order ${paymentRef.id} (${by})`);
