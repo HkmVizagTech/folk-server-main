@@ -232,7 +232,7 @@ const lookupAttendee = async (data, context, { now = new Date() } = {}) => {
   if (r.state === 'NOT_FOUND') throw new HttpsError('not-found', 'This QR is not active');
   // With OTP on, the number must be proven first: a stranger then learns nothing about whose number it is.
   if (r.residencyDoc && r.residencyDoc.requireOtp === true && !deviceToken.verifyProof(secret, data.otpProof, phone, now.getTime())) {
-    throw new HttpsError('permission-denied', 'Please verify this number with the code sent on WhatsApp');
+    throw new HttpsError('permission-denied', 'Please verify this number with the code sent by SMS');
   }
   noteProbe(cleanDeviceId(data.deviceId) || ipHash(context) || 'anon', phone, now.getTime());
   const member = await findMemberByPhone(phone);
@@ -343,7 +343,7 @@ const submitAppCheckin = async (data, context, opts = {}) => {
   return submitCheckin({ slug: d.slug, phone: d.phone, profile: d.profile, deviceId: d.deviceId, geo: d.geo }, context, { ...opts, trusted: true });
 };
 
-/** Send the WhatsApp code that proves a phone number, only for a residency that asks for it and only while class is on. */
+/** Send the SMS code that proves a phone number, only for a residency that asks for it and only while class is on. */
 const sendCheckinOtp = async (data, context, { now = new Date() } = {}) => {
   const phone = normalizePhone(data && data.phone);
   if (!isValidIndianPhone(phone)) throw new HttpsError('invalid-argument', 'Please enter a valid 10-digit mobile number');
